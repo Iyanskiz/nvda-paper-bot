@@ -1,0 +1,6 @@
+{
+ "round": "15a",
+ "file": "exploratory/r15a.log",
+ "label": "fixed 0.75",
+ "desc": "3/4 stocks / 1/4 T-bills (picked Dec 6), AI judge on, T-bill interest counted"
+}

@@ -1,0 +1,37 @@
+640 backtests in 753s
+
+== all_4y (mean of 20 timings)
+now                                      cagr   41.9 h1   45.1 h2   39.3 dd  -15.6 wDD  -19.7 shp 1.75 wMon  -10.8 beat 0% expo 0.41 sells ma/net/swap 27/47/172
+ref: no judge (r14 rules)                cagr   41.0 h1   43.9 h2   38.5 dd  -15.6 wDD  -20.3 shp 1.72 wMon  -10.7 beat 20% expo 0.41 sells ma/net/swap 27/47/171
+holdings may jump up                     cagr   43.4 h1   47.2 h2   41.0 dd  -16.8 wDD  -21.1 shp 1.72 wMon  -11.0 beat 70% expo 0.41 sells ma/net/swap 28/48/152
+trend break = 2 closes under             cagr   41.7 h1   45.1 h2   38.9 dd  -15.9 wDD  -20.6 shp 1.74 wMon  -10.9 beat 15% expo 0.41 sells ma/net/swap 26/49/173
+judge blocks buys only                   cagr   41.0 h1   43.8 h2   38.7 dd  -15.6 wDD  -19.7 shp 1.73 wMon  -10.7 beat 20% expo 0.41 sells ma/net/swap 27/47/169
+judge veto 30%                           cagr   41.8 h1   44.8 h2   39.3 dd  -15.6 wDD  -20.3 shp 1.75 wMon  -10.7 beat 45% expo 0.41 sells ma/net/swap 26/48/170
+max 25% in one stock                     cagr   41.0 h1   44.7 h2   37.8 dd  -14.8 wDD  -19.2 shp 1.77 wMon  -10.5 beat 45% expo 0.41 sells ma/net/swap 27/47/172
+bet sizes score^0.5                      cagr   39.1 h1   44.3 h2   34.5 dd  -14.6 wDD  -19.2 shp 1.75 wMon  -10.3 beat 0% expo 0.41 sells ma/net/swap 27/48/172
+score per unit of risk                   cagr   39.0 h1   43.8 h2   34.9 dd  -15.0 wDD  -19.0 shp 1.74 wMon  -10.9 beat 0% expo 0.42 sells ma/net/swap 27/48/172
+risk parity 1/ATR (clenow)               cagr   33.0 h1   39.4 h2   27.3 dd  -14.2 wDD  -18.1 shp 1.70 wMon  -10.4 beat 0% expo 0.42 sells ma/net/swap 27/48/172
+5 stocks                                 cagr   44.0 h1   45.4 h2   43.0 dd  -16.7 wDD  -19.0 shp 1.67 wMon  -10.6 beat 80% expo 0.41 sells ma/net/swap 23/37/137
+max 25% @0.54x (same risk)               cagr   44.0 h1   48.1 h2   40.6 dd  -16.0 wDD  -20.6 shp 1.75 wMon  -11.3 beat 80% expo 0.45 sells ma/net/swap 27/48/172
+score/risk @0.55x (same risk)            cagr   42.7 h1   48.0 h2   38.0 dd  -16.5 wDD  -20.7 shp 1.72 wMon  -12.0 beat 75% expo 0.46 sells ma/net/swap 27/48/172
+hold loose: jumps + 2 closes             cagr   43.4 h1   47.2 h2   41.0 dd  -16.8 wDD  -21.7 shp 1.71 wMon  -11.0 beat 65% expo 0.41 sells ma/net/swap 26/50/154
+hold loose + judge buys only             cagr   42.9 h1   46.4 h2   40.8 dd  -16.8 wDD  -21.7 shp 1.70 wMon  -11.1 beat 65% expo 0.41 sells ma/net/swap 26/49/152
+hold loose + judge buys only + max 25%   cagr   42.1 h1   46.4 h2   38.9 dd  -16.3 wDD  -19.4 shp 1.74 wMon  -10.8 beat 60% expo 0.41 sells ma/net/swap 26/49/153
+
+== big600_9y (mean of 20 timings)
+now                                      cagr   23.9 h1   17.0 h2   31.2 dd  -16.9 wDD  -20.1 shp 1.37 wMon  -13.2 beat 0% expo 0.38 sells ma/net/swap 48/56/264
+ref: no judge (r14 rules)                cagr   24.2 h1   17.4 h2   31.4 dd  -17.0 wDD  -19.6 shp 1.39 wMon  -13.2 beat 75% expo 0.38 sells ma/net/swap 47/56/265
+holdings may jump up                     cagr   25.6 h1   17.2 h2   34.8 dd  -16.6 wDD  -20.3 shp 1.42 wMon  -12.9 beat 100% expo 0.38 sells ma/net/swap 44/56/251
+trend break = 2 closes under             cagr   23.5 h1   16.6 h2   30.8 dd  -17.0 wDD  -20.6 shp 1.35 wMon  -13.6 beat 0% expo 0.38 sells ma/net/swap 41/59/274
+judge blocks buys only                   cagr   24.0 h1   17.3 h2   31.2 dd  -16.9 wDD  -19.6 shp 1.38 wMon  -13.2 beat 55% expo 0.38 sells ma/net/swap 48/56/264
+judge veto 30%                           cagr   23.9 h1   17.1 h2   31.2 dd  -16.7 wDD  -19.6 shp 1.37 wMon  -13.2 beat 40% expo 0.38 sells ma/net/swap 47/57/265
+max 25% in one stock                     cagr   23.6 h1   17.1 h2   30.5 dd  -16.7 wDD  -19.6 shp 1.39 wMon  -13.0 beat 20% expo 0.38 sells ma/net/swap 48/56/265
+bet sizes score^0.5                      cagr   22.4 h1   16.4 h2   28.7 dd  -16.3 wDD  -18.9 shp 1.36 wMon  -12.7 beat 0% expo 0.38 sells ma/net/swap 48/56/266
+score per unit of risk                   cagr   21.6 h1   15.7 h2   28.0 dd  -16.5 wDD  -19.7 shp 1.32 wMon  -12.7 beat 0% expo 0.38 sells ma/net/swap 48/56/265
+risk parity 1/ATR (clenow)               cagr   18.9 h1   14.3 h2   23.8 dd  -15.5 wDD  -17.9 shp 1.28 wMon  -11.7 beat 0% expo 0.39 sells ma/net/swap 48/56/266
+5 stocks                                 cagr   25.6 h1   18.4 h2   33.4 dd  -19.2 wDD  -21.5 shp 1.37 wMon  -14.6 beat 85% expo 0.38 sells ma/net/swap 31/47/202
+max 25% @0.54x (same risk)               cagr   25.3 h1   18.4 h2   32.7 dd  -18.0 wDD  -21.1 shp 1.38 wMon  -14.1 beat 100% expo 0.41 sells ma/net/swap 48/56/265
+score/risk @0.55x (same risk)            cagr   23.6 h1   17.1 h2   30.5 dd  -18.1 wDD  -21.5 shp 1.31 wMon  -14.0 beat 20% expo 0.42 sells ma/net/swap 48/56/265
+hold loose: jumps + 2 closes             cagr   25.2 h1   16.8 h2   34.3 dd  -16.7 wDD  -20.6 shp 1.39 wMon  -13.2 beat 90% expo 0.38 sells ma/net/swap 38/60/260
+hold loose + judge buys only             cagr   25.5 h1   17.4 h2   34.3 dd  -16.4 wDD  -20.0 shp 1.41 wMon  -13.2 beat 95% expo 0.39 sells ma/net/swap 38/59/260
+hold loose + judge buys only + max 25%   cagr   25.4 h1   17.8 h2   33.5 dd  -16.2 wDD  -19.6 shp 1.45 wMon  -13.0 beat 100% expo 0.39 sells ma/net/swap 38/59/260

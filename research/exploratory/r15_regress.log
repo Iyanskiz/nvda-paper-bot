@@ -1,0 +1,7 @@
+40 backtests in 70s
+
+== all_4y (mean of 20 timings)
+now                                      cagr   37.5 h1   40.0 h2   35.4 dd  -15.9 wDD  -20.9 shp 1.60 wMon  -10.9 beat 0% expo 0.41 sells ma/net/swap 27/47/171
+
+== big600_9y (mean of 20 timings)
+now                                      cagr   22.3 h1   16.8 h2   28.2 dd  -17.5 wDD  -20.3 shp 1.30 wMon  -13.4 beat 0% expo 0.38 sells ma/net/swap 47/56/265

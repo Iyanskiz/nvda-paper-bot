@@ -8,7 +8,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [dashboard.html, scanner.py, bot.py, .github/workflows/site.yml]
+    paths: [dashboard.html, classic.html, "web/**", site_build.py, scanner.py, bot.py, "research/*.log", "research/*_backtest.json",
+            research/live_marker.json, "research/exploratory/r15a.log", crypto.py, manifest.json, .github/workflows/site.yml]
 
 concurrency:
   group: site
@@ -39,14 +40,43 @@ jobs:
         uses: actions/cache@v4
         with:
           path: docs/static
-          key: static-v13-${{ steps.date.outputs.day }}
+          key: static-v14-${{ hashFiles('scanner.py') }}-${{ steps.date.outputs.day }}
 
       - name: Build Backtest and Simulator data
         if: steps.static.outputs.cache-hit != 'true'
         run: python scanner.py --build-static
 
+      # pages can serve a new index.html with an old cached js for a few minutes, so the live build's folder rides along once
+      - name: Carry the live build's web files
+        run: |
+          base=https://iyanskiz.github.io/nvda-paper-bot
+          if curl -fsS "$base/web/current.json" -o /tmp/cur.json; then
+            old=$(python -c "import json; print(json.load(open('/tmp/cur.json'))['id'])" 2>/dev/null || true)
+            if [ -n "$old" ]; then
+              mkdir -p "docs/web/$old"
+              for f in $(python -c "import json; print(' '.join(json.load(open('/tmp/cur.json'))['files']))"); do
+                curl -fsS "$base/web/$old/$f" -o "docs/web/$old/$f" || true
+              done
+              echo "ISB_PREV_BUILD=$old" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "no live build to carry"
+          fi
+
+      # site_build runs again on its own so the shell gets built even before scanner.py --site calls it
       - name: Write the dashboard files
-        run: python scanner.py --site
+        run: |
+          python scanner.py --site
+          python site_build.py
+
+      - name: Crypto research files (only if the crypto bot exists)
+        run: '[ -f crypto.py ] && python crypto.py --site || true'
+
+      - name: Smoke check
+        run: |
+          python site_build.py --smoke
+          test "$(git hash-object judge_model.txt)" = "8ba7c84cb250f3d7a8a3890d3078329f200182b6"
+          python -c "import sys; sys.exit(b'\r' in open('judge_model.txt','rb').read())"
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

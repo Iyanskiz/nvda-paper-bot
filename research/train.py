@@ -16,7 +16,18 @@ import pandas as pd
 import scanner
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DS = {"all_4y": "panel_5y_2089_2026-10-20.pkl", "big600_9y": "panel_10y_600_2026-10-20.pkl"}
+def _newest(prefix, fallback):
+    # newest panel in cache/ (rebuild them with scanner.load_panel)
+    try:
+        fs = sorted((f for f in os.listdir(scanner.CACHE) if f.startswith(prefix) and f.endswith(".pkl")),
+                    key=lambda f: f.rsplit("_", 1)[-1])
+        return fs[-1] if fs else fallback
+    except OSError:
+        return fallback
+
+
+DS = {"all_4y": _newest("panel_5y_", "panel_5y_2089_2026-10-20.pkl"),
+      "big600_9y": _newest("panel_10y_600_", "panel_10y_600_2026-10-20.pkl")}
 OFFSETS = [(day, ph) for ph in range(4) for day in range(5)]
 _P, _IND = {}, {}
 
@@ -31,6 +42,7 @@ def inds(name, p):
     key = (name, p["window"], p["ma"], p["regime_ma"], p.get("judge_src"))
     if key not in _IND:
         _IND[key] = scanner.indicators(panel(name), p)
+        _IND[key]["cash_ret"] = scanner.tbill_returns(panel(name)["C"].index)   # bil total return, cached by main
         if p.get("judge_src"):                  # walk-forward AI judge scores, built by judge.py / judge_exp.py
             _IND[key] = dict(_IND[key], judge=pd.read_pickle(os.path.join(HERE, f"judge_{name}_{p['judge_src']}.pkl")))
     return _IND[key]
@@ -41,16 +53,23 @@ def run(job):
     book, curve = scanner.backtest(panel(name), inds(name, p), p)
     v = np.array([c[1] for c in curve])
     h = len(curve) // 2
-    s = scanner.stats(curve)
+    s, s1, s2 = scanner.stats(curve), scanner.stats(curve[:h]), scanner.stats(curve[h:])
     m = v[::21]
+    sells = [x for x in book["trades"] if x["side"] == "SELL"]
     return lab, name, dict(cagr=float(s["cagr"]), maxdd=float(s["maxdd"]), sharpe=float(s["sharpe"] or 0),
-                           h1=float(scanner.stats(curve[:h])["cagr"]), h2=float(scanner.stats(curve[h:])["cagr"]),
+                           h1=float(s1["cagr"]), h2=float(s2["cagr"]), h1_dd=float(s1["maxdd"]), h2_dd=float(s2["maxdd"]),
+                           h1_shp=float(s1["sharpe"] or 0), h2_shp=float(s2["sharpe"] or 0),
+                           calmar=float(s["cagr"]) / max(abs(float(s["maxdd"])), 0.1),
+                           expo=float(np.mean(book.get("expo") or [0.0])),
                            up_months=float((m[1:] > m[:-1]).mean() * 100),
                            worst_month=float((m[1:] / m[:-1] - 1).min() * 100),
-                           trades=sum(1 for x in book["trades"] if x["side"] in ("BUY", "SELL")))
+                           trades=sum(1 for x in book["trades"] if x["side"] in ("BUY", "SELL")),
+                           ma_sells=sum("below" in x["reason"] for x in sells),
+                           net_sells=sum("safety net" in x["reason"] for x in sells),
+                           swap_sells=sum("dropped out" in x["reason"] or "fell out" in x["reason"] for x in sells))
 
 
-def evaluate(V, out, pool=11):
+def evaluate(V, out, pool=int(os.environ.get("POOL", 11))):
     jobs = [(lab, name, dict(scanner.PARAMS, **p, rebalance_day=d, phase=ph))
             for lab, p in V.items() for name in DS for d, ph in OFFSETS]
     t0 = time.time()
@@ -64,11 +83,17 @@ def evaluate(V, out, pool=11):
     for lab, by in raw.items():
         for name, rs in by.items():
             mean = lambda k: round(float(np.mean([x[k] for x in rs])), 2)
-            row = {k: mean(k) for k in ("cagr", "maxdd", "sharpe", "h1", "h2", "up_months", "worst_month", "trades")}
+            row = {k: mean(k) for k in ("cagr", "maxdd", "sharpe", "h1", "h2", "h1_dd", "h2_dd", "h1_shp", "h2_shp",
+                                        "calmar", "expo", "up_months", "worst_month", "trades", "ma_sells", "net_sells",
+                                        "swap_sells")}
             row["worst_dd"] = round(min(x["maxdd"] for x in rs), 1)
             if base:
                 row["beat_now"] = round(float(np.mean([x["cagr"] > q["cagr"] for x, q in zip(rs, base[name])]) * 100))
             summ.setdefault(lab, {})[name] = row
+    if all(l in raw for l in FIXED):   # the plain dial is in this round -> score everything against it
+        for lab, by in frontier(raw).items():
+            for name, f in by.items():
+                summ[lab][name].update(f)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     json.dump(dict(summary=summ, raw=raw), open(out, "w"), default=float)
     print(f"{len(jobs)} backtests in {time.time() - t0:.0f}s")
@@ -77,9 +102,41 @@ def evaluate(V, out, pool=11):
         for lab in V:
             x = summ[lab][name]
             print(f"{lab:40} cagr {x['cagr']:6.1f} h1 {x['h1']:6.1f} h2 {x['h2']:6.1f} dd {x['maxdd']:6.1f} "
-                  f"wDD {x['worst_dd']:6.1f} shp {x['sharpe']:4.2f} wMon {x['worst_month']:6.1f} beat {x.get('beat_now', '-')}%",
-                  flush=True)
+                  f"wDD {x['worst_dd']:6.1f} shp {x['sharpe']:4.2f} wMon {x['worst_month']:6.1f} beat {x.get('beat_now', '-')}%"
+                  f" expo {x['expo']:.2f} sells ma/net/swap {x['ma_sells']:.0f}/{x['net_sells']:.0f}/{x['swap_sells']:.0f}"
+                  + (f" | edge {x['edge']:+5.1f} h1 {x['edge_h1']:+5.1f} h2 {x['edge_h2']:+5.1f} above {x['above']}%"
+                     if "edge" in x else ""), flush=True)
     return summ
+
+
+# the plain dial: same rules, fixed share in stocks. a smarter exposure rule has to beat this line at the same drop
+FIXED = ("fixed 0.4", "now", "fixed 0.6", "fixed 0.75", "fixed 1.0 (no borrowing)")
+
+
+def _line(pts):
+    xs, ys = zip(*sorted(pts))
+    ys = np.maximum.accumulate(ys)
+    return lambda x: float(np.interp(x, xs, ys)) if x <= xs[-1] else float("nan")
+
+
+def frontier(raw):
+    """cagr points above the plain dial (fixed 0.4-1.0) at the same average drop. calmar alone would just pick the
+    riskiest one: on this bot the dial's calmar goes up with risk. nan = deeper drop than 1.0x, counts as a fail"""
+    out = {}
+    for name in DS:
+        mean = lambda lab, k: float(np.mean([x[k] for x in raw[lab][name]]))
+        for tag, c, d in (("edge", "cagr", "maxdd"), ("edge_h1", "h1", "h1_dd"), ("edge_h2", "h2", "h2_dd")):
+            line = _line([(abs(mean(l, d)), mean(l, c)) for l in FIXED])
+            for lab in raw:
+                out.setdefault(lab, {}).setdefault(name, {})[tag] = round(mean(lab, c) - line(abs(mean(lab, d))), 2)
+        for lab in raw:   # same test inside each of the 20 timings
+            ok = []
+            for i in range(len(OFFSETS)):
+                li = _line([(abs(raw[l][name][i]["maxdd"]), raw[l][name][i]["cagr"]) for l in FIXED])
+                x = raw[lab][name][i]
+                ok.append(x["cagr"] - li(abs(x["maxdd"])) > 0)
+            out[lab][name]["above"] = round(100 * float(np.mean(ok)))
+    return out
 
 
 ROUNDS = {
@@ -162,6 +219,49 @@ ROUNDS["r14"] = {   # Iyan, Nov 5 after -28% in a week at 2x: the smallest drops
     "no borrowing + losing-streak brake": dict(vol_lev=NB, eqc_ma=20, eqc_low=0.5),
     "defensive + brake + 10 stocks + net 15%": dict(vol_lev=DEF, down_lev=0.3, eqc_ma=20, eqc_low=0.5, n=10, trail_pct=0.15),
 }
+# round 15 (dec 2026): every row runs with the live AI judge and t-bill interest, so "now" really is the live bot.
+# first: python research/judge_exp.py "top10%"
+J = dict(judge_src="top10")
+fx = lambda k: dict(vol_lev=[[9.0, k]], down_lev=k)
+OWN = dict(risk_days=63, lev_lo=0.3, lev_hi=1.0)
+R15A = {   # how much goes into stocks. judged vs the plain dial (fixed 0.4-1.0) at the same drop, see frontier()
+    "now": {},
+    "now, cash earns 0 (old math)": dict(tbill_interest=False),
+    "fixed 0.4": fx(0.4), "fixed 0.6": fx(0.6), "fixed 0.75": fx(0.75), "fixed 1.0 (no borrowing)": fx(1.0),
+    "spy-vol target 6%": dict(spy_target=0.06, lev_lo=0.3, lev_hi=1.0),
+    "spy-vol target 8%": dict(spy_target=0.08, lev_lo=0.3, lev_hi=1.0),
+    "own-vol 18%": dict(OWN, risk_target=0.18),
+    "own-vol 22%": dict(OWN, risk_target=0.22),
+    "own-vol 26%": dict(OWN, risk_target=0.26),
+    "own-vol 22%, 126 days": dict(OWN, risk_target=0.22, risk_days=126),
+    "own-vol 22%, 0.4-0.75": dict(OWN, risk_target=0.22, lev_lo=0.4, lev_hi=0.75),
+    "own-vol 22%, 0.4 if wild/down": dict(OWN, risk_target=0.22, risk_cap_ladder=True,
+                                          vol_lev=[[0.25, 1.0], [9.0, 0.4]], down_lev=0.4),
+    "own-vol 22% + daily trim": dict(OWN, risk_target=0.22, lev_sync=0.25),
+    "ladder .8 calm/.6/.3, down .3": dict(vol_lev=[[0.15, 0.8], [0.25, 0.6], [9.0, 0.3]], down_lev=0.3),
+}
+R15B = {   # picks, bet sizes and exits on top of the half-and-half rule
+    "now": {},
+    "ref: no judge (r14 rules)": dict(judge_veto=0),
+    "holdings may jump up": dict(up_jumps="hold"),
+    "trend break = 2 closes under": dict(ma_confirm=2),
+    "judge blocks buys only": dict(judge_hold="keep"),
+    "judge veto 30%": dict(judge_veto=0.3),
+    "max 25% in one stock": dict(weight_cap=0.25),
+    "bet sizes score^0.5": dict(weight_pow=0.5),
+    "score per unit of risk": dict(weight="score_atr"),
+    "risk parity 1/ATR (clenow)": dict(weight="inv_atr"),
+    "5 stocks": dict(n=5),
+    "max 25% @0.54x (same risk)": dict(weight_cap=0.25, vol_lev=[[9.0, 0.54]], down_lev=0.54),
+    "score/risk @0.55x (same risk)": dict(weight="score_atr", vol_lev=[[9.0, 0.55]], down_lev=0.55),
+    "hold loose: jumps + 2 closes": dict(up_jumps="hold", ma_confirm=2),
+    "hold loose + judge buys only": dict(up_jumps="hold", ma_confirm=2, judge_hold="keep"),
+    "hold loose + judge buys only + max 25%": dict(up_jumps="hold", ma_confirm=2, judge_hold="keep", weight_cap=0.25),
+}
+ROUNDS["r15a"] = {k: dict(J, **v) for k, v in R15A.items()}
+ROUNDS["r15b"] = {k: dict(J, **v) for k, v in R15B.items()}
+ROUNDS["r15_regress"] = {"now": dict(tbill_interest=False)}   # old math, no judge: must equal r14_refresh "now" exactly
+ROUNDS["r15_det"] = {"now": J, "own-vol 22%": dict(J, **OWN, risk_target=0.22)}   # must equal r15a's rows exactly
 ROUNDS["r10"] = {"now": {}}
 for lname, lad in LADDERS.items():
     for n in (5, 6, 7):
@@ -172,4 +272,6 @@ for lname, lad in LADDERS.items():
 
 if __name__ == "__main__":
     rnd = sys.argv[1]
+    for name in DS:   # fetch bil once here, not in every worker at the same time
+        scanner.tbill_returns(panel(name)["C"].index)
     evaluate(ROUNDS[rnd], os.path.join(HERE, "results", f"{rnd}.json"))

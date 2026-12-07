@@ -1,0 +1,1852 @@
+{
+ "built_at": "2026-12-06T13:18:01",
+ "round": "15 sleeve",
+ "rules_set": "build spec 2.6 (sleeve spec section 9, G2 replaced, finalist rule), coded in research/sleeve.py before this run's results were read",
+ "base": {
+  "label": "NOW15: live params + AI judge top10 + T-bill interest (round 15 shipped nothing)",
+  "same_as_r15": {
+   "all_4y": true,
+   "big600_9y": true
+  },
+  "all_4y": {
+   "cagr": 41.92,
+   "h1": 45.065,
+   "h2": 39.325,
+   "maxdd": -15.555,
+   "worst_dd": -19.7,
+   "worst_month": -10.789,
+   "sharpe": 1.747
+  },
+  "big600_9y": {
+   "cagr": 23.87,
+   "h1": 17.035,
+   "h2": 31.215,
+   "maxdd": -16.86,
+   "worst_dd": -20.1,
+   "worst_month": -13.164,
+   "sharpe": 1.373
+  }
+ },
+ "finalists": [
+  "default"
+ ],
+ "placebo_cagr": {
+  "all_4y": 3.34,
+  "big600_9y": 2.9
+ },
+ "gates": {
+  "default @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false,
+    "G6": false,
+    "G7": null,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false,
+    "G6": false,
+    "G7": null,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y, big600_9y)",
+   "finalist": true
+  },
+  "default @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false,
+    "G6": false,
+    "G7": null,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false,
+    "G6": false,
+    "G7": null,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y, big600_9y)",
+   "finalist": true
+  },
+  "default @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false,
+    "G6": false,
+    "G7": null,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false,
+    "G6": false,
+    "G7": null,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y, big600_9y)",
+   "finalist": true
+  },
+  "rsi 2 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "rsi 2 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "rsi 2 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "rsi 10 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "rsi 10 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "rsi 10 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "exit ma3 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "exit ma3 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "exit ma3 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "exit ma10 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "exit ma10 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "exit ma10 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "exit rsi70 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "exit rsi70 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "exit rsi70 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": true,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_days 5 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_days 5 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_days 5 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_days 15 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_days 15 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_days 15 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry open @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry open @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry open @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry 0.01 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry 0.01 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry 0.01 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": true,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry 0.02 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry 0.02 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry 0.02 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry 0.03 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry 0.03 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "entry 0.03 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "slots 5 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "slots 5 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "slots 5 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "slots 15 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "slots 15 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "slots 15 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_new 2 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_new 2 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_new 2 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_new 3 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_new 3 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_new 3 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_new 5 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_new 5 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "max_new 5 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "regime off @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "regime off @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "regime off @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "regime exit @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "regime exit @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "regime exit @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "shock None @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "shock None @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "shock None @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "shock -0.06 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "shock -0.06 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "shock -0.06 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "shock -0.1 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "shock -0.1 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "shock -0.1 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "liq 300 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "liq 300 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "liq 300 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "liq 1000 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "liq 1000 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "liq 1000 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "stop 0.1 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "stop 0.1 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "stop 0.1 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "stop 0.15 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "stop 0.15 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "stop 0.15 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "sizing atr @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "sizing atr @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "sizing atr @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "split borrow @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "split borrow @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "split borrow @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "split volcut @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "split volcut @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "split volcut @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "fill through @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "fill through @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "fill through @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": false
+   },
+   "finalist": false
+  },
+  "month-turn in -2 out +4 @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y, big600_9y)",
+   "finalist": true,
+   "need_g1": 1.5
+  },
+  "month-turn in -2 out +4 @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y, big600_9y)",
+   "finalist": true,
+   "need_g1": 1.5
+  },
+  "month-turn in -2 out +4 @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": false,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": true,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y)",
+   "finalist": true,
+   "need_g1": 1.5
+  },
+  "month-turn in -1 out +5 (spy>200d) @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y, big600_9y)",
+   "finalist": true,
+   "need_g1": 1.5
+  },
+  "month-turn in -1 out +5 (spy>200d) @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y, big600_9y)",
+   "finalist": true,
+   "need_g1": 1.5
+  },
+  "month-turn in -1 out +5 (spy>200d) @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y, big600_9y)",
+   "finalist": true,
+   "need_g1": 1.5
+  },
+  "month-turn in -2 out +5 (spy>200d) @0.25": {
+   "all_4y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y, big600_9y)",
+   "finalist": true,
+   "need_g1": 1.5
+  },
+  "month-turn in -2 out +5 (spy>200d) @0.35": {
+   "all_4y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y, big600_9y)",
+   "finalist": true,
+   "need_g1": 1.5
+  },
+  "month-turn in -2 out +5 (spy>200d) @0.5": {
+   "all_4y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "big600_9y": {
+    "G1": false,
+    "G2": true,
+    "G3": false,
+    "G4": true,
+    "G5": true,
+    "G6": false,
+    "G8": true
+   },
+   "all": false,
+   "first_fail": "G1 (all_4y, big600_9y)",
+   "finalist": true,
+   "need_g1": 1.5
+  }
+ },
+ "checks": {
+  "R1": true,
+  "R2": {
+   "ok": true,
+   "days": 100,
+   "bad": 0,
+   "max_diff": 0.0,
+   "cut_runs_max_diff": 0.0
+  },
+  "R3_max_diff": 1.6880221664905548e-09,
+  "R4_neg": []
+ },
+ "picks": {
+  "within_2pts": null,
+  "zero_tolerance": null
+ },
+ "month_turn_pick": null,
+ "ship": {
+  "sleeve": null,
+  "label": "idle half stays in bil",
+  "share": null,
+  "params": {}
+ },
+ "final": "REJECT: default @0.25 G1 (all_4y, big600_9y); default @0.35 G1 (all_4y, big600_9y); default @0.5 G1 (all_4y, big600_9y); month-turn in -2 out +4 @0.25 G1 (all_4y, big600_9y). the idle half stays in bil",
+ "rules": [
+  {
+   "id": "r15-dip-sleeve",
+   "status": "dropped",
+   "kept": false,
+   "rule": "Dip sleeve for the idle half: up to 25% of the account buys sharp 2-day dips (RSI(2) under 5) in the 500 most-traded stocks above their 200-day average, at or under the dip's close, and sells the morning after a close above the 5-day average or after 10 days.",
+   "source": "Training round 15 sleeve, Dec 6 2026 (4,564 sleeve runs next to 80 live-engine momentum backtests, 20 timings x 2 datasets; ship rules set before the run in the build spec, section 2.6)",
+   "evidence": "At 25% of the account: all stocks 41.9% to 39.5%/yr, 600 biggest 23.9% to 24.5%/yr (ahead in 0% / 100% of timings); average worst drop -15.6% to -18.7% / -16.9% to -18.9%; return per unit of risk 1.75 to 1.56 / 1.37 to 1.30. Other sizes: 35% 38.5% / 24.7%/yr with drops -21.0% / -20.1%, 50% 36.8% / 24.9%/yr with drops -24.7% / -22.2%. Daily correlation with the momentum stocks 0.32 / 0.38. Dips alone (half the account in dips, rest in T-bills): 1.6% / 3.9%/yr vs 3.3% / 2.9% for random buys with the same filters and exits, and 4.4% / 2.5% for T-bills alone. Win rate 60% / 63% with avg win +2.6% / +2.2% and avg loss -4.0% / -3.4%. At 2x trading costs: 38.1% / 23.4%/yr. Failed gates: G1 (all_4y, big600_9y), G2 (all_4y, big600_9y), G3 (all_4y, big600_9y), G5 (all_4y, big600_9y), G6 (all_4y, big600_9y). No one-step variant beat random buys by 4+ points a year on both datasets. The idle half stays in T-bills."
+  },
+  {
+   "id": "r15-month-turn",
+   "status": "dropped",
+   "kept": false,
+   "rule": "Month-turn sleeve (the backup idea): 50% of the account holds the S&P 500 (SPY) from the open of the 2nd-to-last trading day of the month to the open of the 4th trading day of the next month, T-bills otherwise.",
+   "source": "Training round 15 sleeve, Dec 6 2026 (4,564 sleeve runs next to 80 live-engine momentum backtests, 20 timings x 2 datasets; ship rules set before the run in the build spec, section 2.6)",
+   "evidence": "At 50% of the account: all stocks 41.9% to 42.8%/yr, 600 biggest 23.9% to 25.6%/yr (ahead in 100% / 100% of timings); average worst drop -15.6% to -19.4% / -16.9% to -17.4%; return per unit of risk 1.75 to 1.71 / 1.37 to 1.36. Other sizes: 25% 42.4% / 24.8%/yr with drops -17.1% / -16.6%, 35% 42.5% / 25.1%/yr with drops -18.0% / -16.8%. Daily correlation with the momentum stocks 0.19 / 0.20. On SPY since 1994: 5.0%/yr in the window vs 2.4% for T-bills alone; 16 of 16 nearby windows beat T-bills. Failed gates: G1 (all_4y), G2 (all_4y), G3 (all_4y, big600_9y), G6 (all_4y, big600_9y)."
+  }
+ ],
+ "caveat": "backtest, today's stock list (too rosy), mean of 20 timings, includes T-bill interest"
+}

@@ -1,0 +1,27 @@
+440 backtests in 439s
+
+== all_4y (mean of 20 timings)
+now                                      cagr   37.5 h1   40.0 h2   35.4 dd  -15.9 wDD  -20.9 shp 1.60 wMon  -10.9 beat 0%
+no borrowing                             cagr   75.7 h1   85.0 h2   67.9 dd  -29.9 wDD  -37.2 shp 1.56 wMon  -21.0 beat 100%
+no borrowing, 10 stocks                  cagr   71.1 h1   73.8 h2   69.6 dd  -26.8 wDD  -32.0 shp 1.58 wMon  -18.2 beat 100%
+no borrowing, 15 equal stocks            cagr   44.3 h1   45.5 h2   44.4 dd  -25.1 wDD  -31.6 shp 1.35 wMon  -15.1 beat 95%
+no borrowing, net 15%                    cagr   39.0 h1   65.2 h2   17.7 dd  -28.1 wDD  -50.4 shp 1.10 wMon  -15.3 beat 65%
+no borrowing, net 10%                    cagr   25.3 h1   35.4 h2   16.5 dd  -27.6 wDD  -45.7 shp 0.87 wMon  -12.0 beat 25%
+half stocks / half T-bills               cagr   37.5 h1   40.0 h2   35.4 dd  -15.9 wDD  -20.9 shp 1.60 wMon  -10.9 beat 0%
+no borrowing, T-bills in downtrend       cagr   73.6 h1   83.3 h2   65.5 dd  -30.0 wDD  -37.2 shp 1.53 wMon  -21.0 beat 100%
+defensive: 1.0 calm / 0.6 / 0.3          cagr   67.9 h1   74.5 h2   62.6 dd  -29.0 wDD  -33.9 shp 1.49 wMon  -21.0 beat 100%
+no borrowing + losing-streak brake       cagr   58.7 h1   68.7 h2   50.8 dd  -25.1 wDD  -31.6 shp 1.50 wMon  -17.4 beat 100%
+defensive + brake + 10 stocks + net 15%  cagr   26.4 h1   46.7 h2   10.0 dd  -19.0 wDD  -30.3 shp 1.07 wMon  -11.7 beat 5%
+
+== big600_9y (mean of 20 timings)
+now                                      cagr   22.3 h1   16.8 h2   28.2 dd  -17.5 wDD  -20.3 shp 1.30 wMon  -13.4 beat 0%
+no borrowing                             cagr   44.0 h1   32.3 h2   56.9 dd  -32.4 wDD  -37.1 shp 1.28 wMon  -25.2 beat 100%
+no borrowing, 10 stocks                  cagr   36.3 h1   27.5 h2   45.9 dd  -30.2 wDD  -33.9 shp 1.18 wMon  -24.0 beat 100%
+no borrowing, 15 equal stocks            cagr   28.7 h1   25.2 h2   32.6 dd  -26.8 wDD  -30.7 shp 1.11 wMon  -21.2 beat 100%
+no borrowing, net 15%                    cagr   23.6 h1   22.7 h2   24.7 dd  -30.7 wDD  -38.4 shp 0.95 wMon  -15.4 beat 60%
+no borrowing, net 10%                    cagr   22.8 h1   22.1 h2   23.7 dd  -28.3 wDD  -34.0 shp 1.05 wMon  -10.9 beat 45%
+half stocks / half T-bills               cagr   22.3 h1   16.8 h2   28.2 dd  -17.5 wDD  -20.3 shp 1.30 wMon  -13.4 beat 0%
+no borrowing, T-bills in downtrend       cagr   43.0 h1   31.8 h2   55.2 dd  -32.6 wDD  -37.1 shp 1.26 wMon  -25.1 beat 100%
+defensive: 1.0 calm / 0.6 / 0.3          cagr   40.6 h1   29.0 h2   53.4 dd  -27.0 wDD  -31.3 shp 1.28 wMon  -21.2 beat 100%
+no borrowing + losing-streak brake       cagr   34.8 h1   21.6 h2   49.5 dd  -29.2 wDD  -33.0 shp 1.18 wMon  -21.5 beat 100%
+defensive + brake + 10 stocks + net 15%  cagr   13.3 h1   12.6 h2   14.1 dd  -22.1 wDD  -26.2 shp 0.75 wMon  -12.9 beat 0%

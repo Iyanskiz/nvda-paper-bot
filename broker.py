@@ -5,10 +5,9 @@ also makes the Alpaca account hold the same stocks in the same proportions (scal
 
 Setup (GitHub repo > Settings > Secrets and variables > Actions > New repository secret):
     ALPACA_KEY_ID, ALPACA_SECRET_KEY   from alpaca.markets (Paper Trading dashboard > API keys)
-Optional repository variables (same page, "Variables" tab):
-    ALPACA_MODE      "paper" (default) or "live". Live trades real money from the funded Alpaca account.
+Optional repository variable (same page, "Variables" tab):
     ALPACA_MAX_EXPOSURE   share of the account to invest, default 1.0 (no borrowing at the broker).
-Alpaca accounts are funded from a bank by ACH inside Alpaca's own app; the bot never sees bank details.
+Paper account only. there's no live-money mode on purpose: this is a practice bot.
 """
 import json
 import os
@@ -16,7 +15,7 @@ import time
 import urllib.error
 import urllib.request
 
-ENDPOINTS = {"paper": "https://paper-api.alpaca.markets", "live": "https://api.alpaca.markets"}
+ENDPOINTS = {"paper": "https://paper-api.alpaca.markets"}   # paper only, on purpose
 MIN_ORDER = 5.0       # dollars: skip tiny adjustments
 DRIFT = 0.03          # only resize a position when it is 3%+ of the account off its target
 
@@ -26,7 +25,7 @@ def configured():
 
 
 def mode():
-    return "live" if (os.environ.get("ALPACA_MODE") or "paper").strip().lower() == "live" else "paper"
+    return "paper"   # locked: ALPACA_MODE is ignored, nothing here can touch real money
 
 
 def _call(method, path, body=None):
@@ -68,11 +67,16 @@ def sync(book, prices, log=print):
         eq = float(acct["equity"])
         held = {p["symbol"]: p for p in (_call("GET", "/v2/positions") or [])}
         busy = {o["symbol"] for o in (_call("GET", "/v2/orders?status=open") or [])}  # don't double-send while one fills
-        bot_eq = book["cash"] + sum(h["shares"] * prices.get(s, h["last"]) for s, h in book["pos"].items())
-        gross = sum(h["shares"] * prices.get(s, h["last"]) for s, h in book["pos"].items())
+        # the parked t-bills count as part of the bot's account (and get copied too), or the stocks look ~2x too big
+        sl = book.get("parked")
+        held_bot = {s: h["shares"] * prices.get(s, h["last"]) for s, h in book["pos"].items()}
+        if sl:
+            held_bot[sl["sym"]] = held_bot.get(sl["sym"], 0.0) + sl["shares"] * prices.get(sl["sym"], sl["last"])
+        bot_eq = book["cash"] + sum(held_bot.values())
+        gross = sum(held_bot.values())
         cap = float(os.environ.get("ALPACA_MAX_EXPOSURE") or "1.0")
         scale = min(1.0, cap * bot_eq / gross) if gross > 0 else 1.0   # the bot may borrow; the broker copy doesn't have to
-        target = {s: h["shares"] * prices.get(s, h["last"]) / bot_eq * scale * eq for s, h in book["pos"].items()} if bot_eq > 0 else {}
+        target = {s: v / bot_eq * scale * eq for s, v in held_bot.items()} if bot_eq > 0 else {}
         out.update(equity=eq, cash=float(acct["cash"]), market_open=bool(clock.get("is_open")))
         if not clock.get("is_open"):
             out["note"] = "Market closed: the brokerage copy updates at the next open."

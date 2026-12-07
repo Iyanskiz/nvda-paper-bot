@@ -10,6 +10,8 @@ import argparse
 import json
 import math
 import os
+import re
+import sys
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -21,8 +23,9 @@ import pandas as pd
 import bot
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CACHE = os.path.join(HERE, "cache")
+CACHE = os.environ.get("ISB_CACHE") or os.path.join(HERE, "cache")   # tests can point this somewhere else
 FEE = bot.FEE
+PARK_FEE = 0.0001   # bil's spread is ~1 cent on ~$91, so 1 basis point a side, not the 5 a stock costs
 
 PARAMS = dict(
     n=7,                 # how many stocks to hold: 7 beat 10 in both backtests (5 earned more but swung harder)
@@ -38,25 +41,29 @@ PARAMS = dict(
     trail_atr=None,      # optional trailing stop, k x ATR(20) under the highest close
     trail_pct=0.25,      # safety net: sell if a holding falls 25% under its best close since buying (checked every 30s)
     weight="score",      # put more money in the strongest trends (score-weighted) instead of equal amounts
-    weight_cap=0.35,     # ...but never more than 35% of the account in one stock
+    weight_cap=0.35,     # ...but never more than 35% of the stock part in one stock (x the stock share = of the account)
     band=0.10,           # only resize a holding at a rebalance if it's 10%+ off its target (saves fees)
     phase=0,             # which week of the cycle it rebalances in
-    leverage=1.25,       # while the S&P 500 trend is up, invest 1.25x the account (borrowing 25%); 1.0x when it's down
-    vol_lev=[[9.0, 0.5]],  # Iyan, Nov 5: "only go up". Half the account in stocks, half in T-bills, always. Round 14:
-                         # worst drops -53% -> -17%, worst month -45% -> -12%, still 24-36%/yr (2x borrowing was 83-135%)
-    down_lev=0.5,        # same half-and-half when the S&P 500 trend is down
+    leverage=0.75,       # only used when there's no vol_lev ladder. was 1.25 (borrowing); no borrowing anymore
+    vol_lev=[[9.0, 0.75]],  # share of the account in stocks, the rest in T-bills, always. my pick from the round 15
+                         # menu (dec 6); its numbers are exploratory, see the r15-dial-075 rule. no borrowing
+    down_lev=0.75,       # same split when the S&P 500 trend is down
     margin_rate=0.06,    # yearly interest on borrowed money
     cooldown_days=90,    # after selling on a broken trend, move on: no rebuy for 90 days (free in tests; "forever" cost 2-4%/yr)
     mid_rank=3,          # between rebalances, a holding that drops out of the top n x 3 (21) is sold at the next open and its
                          # money moves to the best-ranked stock not held (all stocks 81% -> 99%/yr, worst drop -44% -> -38%)
-    park="BIL",          # idle cash waits in a T-bill ETF instead of earning nothing (+0.5-0.8 points a year, no extra risk)
+    park="BIL",          # idle cash waits in a T-bill ETF instead of earning nothing
     park_band=0.02,      # only move cash in or out of T-bills when the change is 2%+ of the account
+    tbill_interest=True, # bil's price sits flat at ~$91, its interest comes as monthly payouts. count them (live + backtest)
     judge_veto=0.2,      # the AI judge (judge.py) blocks the 20% of passing stocks it rates worst. Round 13: giving it
                          # more say (ranking, blending, bigger vetoes) lost money; this level was free or slightly better
 )
 
 
 # ---------------------------------------------------------------- data
+
+UNIVERSE_PRE = None
+
 
 def universe(min_cap=2e9, min_price=5.0):
     """Every NYSE/Nasdaq/AMEX stock from Nasdaq's screener, filtered to real companies.
@@ -83,14 +90,20 @@ def universe(min_cap=2e9, min_price=5.0):
                     raise
                 time.sleep(2 + 3 * k)
         os.makedirs(CACHE, exist_ok=True)
-        with open(path, "w") as f:
-            json.dump(rows, f)
+        _dump(path, rows)
     num = lambda s: float(str(s).replace("$", "").replace(",", "") or 0)
-    out = []
+    out, plain, big = [], 0, 0
     for r in rows:
         sym = r["symbol"].strip()
-        if sym.isalpha() and num(r["marketCap"]) >= min_cap and num(r["lastsale"]) >= min_price:
-            out.append(dict(symbol=sym, name=_short_name(r["name"]), sector=r["sector"] or "", cap=num(r["marketCap"])))
+        if not sym.isalpha():
+            continue
+        plain += 1
+        if num(r["marketCap"]) >= min_cap:
+            big += 1
+            if num(r["lastsale"]) >= min_price:
+                out.append(dict(symbol=sym, name=_short_name(r["name"]), sector=r["sector"] or "", cap=num(r["marketCap"])))
+    global UNIVERSE_PRE   # the audit's "before the scan" counts: listed -> plain symbols -> $2B+ -> $5+
+    UNIVERSE_PRE = dict(listed=len(rows), plain=plain, big=big, universe=len(out))
     return sorted(out, key=lambda x: -x["cap"])
 
 
@@ -127,8 +140,7 @@ def earnings_calendar(days_ahead=35):
                 out[sym] = dict(date=d, when="before the open" if "pre-market" in tm else "after the close" if "after-hours" in tm else "")
     if all(rows is not None for _, rows in got):
         os.makedirs(CACHE, exist_ok=True)
-        with open(path, "w") as f:
-            json.dump(out, f)
+        _dump(path, out)
     return out
 
 
@@ -172,6 +184,34 @@ def load_panel(symbols, rng="2y", cache_tag=None):
     return frames
 
 
+def tbill_returns(dates, sym="BIL"):
+    """bil's daily total return (price + monthly payouts) lined up with the panel's days. cached per panel end date"""
+    path = os.path.join(CACHE, f"tbill_{sym}_{dates[-1]}.json")
+    if os.path.exists(path):
+        with open(path) as f:
+            adj = pd.Series(json.load(f))
+    else:
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1d&range=10y"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            res = json.load(r)["chart"]["result"][0]
+        day = lambda t: datetime.fromtimestamp(t, bot.ET).date().isoformat()
+        adj = pd.Series({day(t): a for t, a in zip(res["timestamp"], res["indicators"]["adjclose"][0]["adjclose"]) if a})
+        os.makedirs(CACHE, exist_ok=True)
+        _dump(path, adj.to_dict())
+    return adj.reindex(list(dates)).ffill().pct_change().fillna(0.0)
+
+
+def tbill_payouts(sym="BIL"):
+    """[(ex-date, $ a share)] for the last 3 months"""
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1d&range=3mo&events=div"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        ev = (json.load(r)["chart"]["result"][0].get("events") or {}).get("dividends") or {}
+    day = lambda t: datetime.fromtimestamp(int(t), bot.ET).date().isoformat()
+    return sorted((day(v["date"]), float(v["amount"])) for v in ev.values())
+
+
 # ---------------------------------------------------------------- indicators (all stocks at once)
 
 def indicators(P, p=PARAMS):
@@ -192,6 +232,8 @@ def indicators(P, p=PARAMS):
     prev = C.shift(1)
     tr = pd.concat([(H - L), (H - prev).abs(), (L - prev).abs()]).groupby(level=0, sort=False).max().reindex(C.index)
     jump = pd.concat([(C / prev - 1).abs(), (O / prev - 1).abs()]).groupby(level=0, sort=False).max().reindex(C.index)
+    fall = pd.concat([(1 - C / prev), (1 - O / prev)]).groupby(level=0, sort=False).max().reindex(C.index)
+    atr = tr.rolling(20).mean()
     spy = C["SPY"]
     return dict(
         score=trend * r2, trend=trend, r2=r2,
@@ -201,7 +243,9 @@ def indicators(P, p=PARAMS):
         ma=C.rolling(p["ma"]).mean(),
         hi=C.rolling(252, min_periods=200).max(),
         gap=jump.rolling(w).max(),
-        atr=tr.rolling(20).mean(),
+        gap_dn=fall.rolling(w).max(),              # biggest one-day drop lately (jumps up don't count)
+        atr=atr,
+        atrp=atr / C,                              # daily range as a share of the price, for risk-based sizes
         dvol=(C * V).rolling(20).mean(),
         regime=(spy > spy.rolling(p["regime_ma"]).mean()) if p["regime_ma"] else pd.Series(True, index=spy.index),
         spy_ma=spy.rolling(p["regime_ma"] or 200).mean(),
@@ -209,21 +253,37 @@ def indicators(P, p=PARAMS):
     )
 
 
-def ranking(P, ind, t, p=PARAMS, exclude=("SPY",)):
-    """Stocks passing every filter on day index t, best first, with the numbers behind each pick."""
+def ranking(P, ind, t, p=PARAMS, exclude=("SPY",), held=()):
+    """Stocks passing every filter on day index t, best first, with the numbers behind each pick.
+    held = what it owns; the round 15 switches can judge those a bit looser than new buys."""
     C = P["C"].iloc[t]
-    ok = (ind["score"].iloc[t] > 0) & (C > ind["ma"].iloc[t]) & (ind["gap"].iloc[t] < p["max_gap"]) \
+    gap_ok = ind["gap"].iloc[t] < p["max_gap"]
+    ma_ok = C > ind["ma"].iloc[t]
+    hs = [s for s in held if s in C.index]
+    if hs and p.get("up_jumps") == "hold":     # a holding that jumped UP keeps its spot, only a big drop counts
+        gap_ok[hs] = ind["gap_dn"].iloc[t][hs] < p["max_gap"]
+    if hs and p.get("ma_confirm", 1) > 1:      # a holding only breaks its trend after k closes under the line
+        ma_ok[hs] = ~_under_ma(P, ind, t, hs, p["ma_confirm"])
+    ok = (ind["score"].iloc[t] > 0) & ma_ok & gap_ok \
         & (C >= p["near_high"] * ind["hi"].iloc[t]) & (ind["dvol"].iloc[t] >= p["min_dollar_vol"])
     ok = ok.drop(list(exclude), errors="ignore")
     if "judge" in ind and p.get("judge_veto"):
         j = ind["judge"].iloc[t].reindex(ok.index)
-        ok &= ~(j < p["judge_veto"])           # the AI judge blocks the stocks it rates worst (unjudged ones pass)
+        veto = j < p["judge_veto"]
+        if p.get("judge_hold") == "keep":       # the judge only blocks buys, it never sells something i own
+            veto &= ~veto.index.isin(hs)
+        ok &= ~veto                             # the AI judge blocks the stocks it rates worst (unjudged ones pass)
     if p.get("rank_by") == "blend" and "judge" in ind:
         sc = ind["score"].iloc[t][ok[ok].index].rank(pct=True)
         scores = (sc + p.get("judge_w", 0.5) * ind["judge"].iloc[t].reindex(sc.index).fillna(0)).dropna()
     else:
         scores = ind[p.get("rank_by", "score")].iloc[t][ok[ok].index].dropna()
     return list(scores.sort_values(ascending=False).index)
+
+
+def _under_ma(P, ind, t, syms, k):
+    """closed under its moving average k days in a row, per stock"""
+    return (P["C"][syms].iloc[t - k + 1:t + 1] < ind["ma"][syms].iloc[t - k + 1:t + 1]).all()
 
 
 def why_filtered(P, ind, t, sym, p=PARAMS):
@@ -246,6 +306,8 @@ def why_filtered(P, ind, t, sym, p=PARAMS):
 
 # ---------------------------------------------------------------- portfolio engine (shared by backtest and live)
 
+WEIGHTED = ("score", "score_atr", "inv_atr")   # weight modes that size by target weights at a rebalance
+
 def new_book(cash=bot.START_CASH):
     return dict(cash=cash, pos={}, trades=[], equity=[], pending=[])
 
@@ -260,19 +322,58 @@ def parked_value(book, prices):
     return sl["shares"] * prices.get(sl["sym"], sl["last"]) if sl else 0.0
 
 
-def unpark(book, prices):
-    """Sell the T-bill ETF back to cash (before buying stocks). Returns the dollars freed."""
+def unpark(book, prices, need=None):
+    """Sell the T-bill ETF back to cash (before buying stocks): all of it, or just enough for `need` dollars.
+    Returns the dollars freed."""
     sl = book.get("parked")
-    if not sl:
+    if not sl or (need is not None and need <= 0):
         return 0.0
     px = prices.get(sl["sym"], sl["last"])
-    got = sl["shares"] * px * (1 - FEE)
+    sh = sl["shares"] if need is None else min(sl["shares"], need / (px * (1 - PARK_FEE)))
+    got = sh * px * (1 - PARK_FEE)
     book["cash"] += got
-    book.pop("parked")
+    if sl["shares"] - sh < 1e-6 or (sl["shares"] - sh) * px < 1:
+        book.pop("parked")
+    else:
+        sl.update(shares=sl["shares"] - sh, last=px)
     return got
 
 
-def park(book, prices, equity_now, p=PARAMS):
+def cash_needed(book, prices, eq, p=PARAMS):
+    """dollars the pending orders need beyond the cash on hand after the sells (with a little room for fees).
+    None = can't tell (a price is missing), so the caller frees everything like before"""
+    has = lambda s: prices.get(s) is not None and np.isfinite(prices[s])
+    cash = book["cash"]
+    for o in book["pending"]:
+        if o["side"] == "SELL" and o["sym"] in book["pos"]:
+            if not has(o["sym"]):
+                return None
+            cash += book["pos"][o["sym"]]["shares"] * prices[o["sym"]] * (1 - FEE)
+    w = book.get("pending_w")
+    lev = book.get("pending_lev", p.get("lev_now", 1.0)) if w is not None else swap_lev(book, p)
+    spend = 0.0
+    if w is not None and p.get("weight") in WEIGHTED:
+        selling, band = {o["sym"] for o in book["pending"] if o["side"] == "SELL"}, p.get("band", 0.10)
+        for s, x in w.items():
+            h = book["pos"].get(s)
+            if h and s in selling:
+                continue
+            if h and not has(s):
+                return None
+            tgt, val = x * eq * lev, (h["shares"] * prices[s] if h else 0.0)
+            if h and val - tgt > band * tgt:
+                cash += (val - tgt) * (1 - FEE)   # the trim pays for part of the buys
+            elif h and tgt - val <= band * tgt:
+                continue                          # inside the band: _execute_weighted leaves it alone
+            else:
+                spend += max(0.0, tgt - val)
+    else:
+        slot = eq * lev / p["n"]
+        spend = sum(o.get("value") or slot for o in book["pending"] if o["side"] == "BUY" and o["sym"] not in book["pos"])
+    return spend * (1 + 2 * FEE) + 0.002 * eq - cash
+
+
+def park(book, prices, equity_now, p=PARAMS, today=None):
     """Idle cash waits in a T-bill ETF (BIL) instead of earning nothing. Never on borrowed money.
     Returns the dollar change (+ bought, - sold), 0 when inside the band."""
     sym = p.get("park")
@@ -288,12 +389,13 @@ def park(book, prices, equity_now, p=PARAMS):
         return 0.0
     delta = want - have
     if delta > 0:
-        sh = delta / (px * (1 + FEE))
-        book["cash"] -= sh * px * (1 + FEE)
-        book["parked"] = dict(sym=sym, shares=(sl["shares"] if sl else 0.0) + sh, last=px)
+        sh = delta / (px * (1 + PARK_FEE))
+        book["cash"] -= sh * px * (1 + PARK_FEE)
+        book["parked"] = dict(sym=sym, shares=(sl["shares"] if sl else 0.0) + sh, last=px,
+                              since=(sl or {}).get("since") or today)
     else:
         sh = min(-delta / px, sl["shares"])
-        book["cash"] += sh * px * (1 - FEE)
+        book["cash"] += sh * px * (1 - PARK_FEE)
         left = sl["shares"] - sh
         if left * px < 1:
             book.pop("parked")
@@ -302,20 +404,25 @@ def park(book, prices, equity_now, p=PARAMS):
     return delta
 
 
+def is_rebalance_day(date, p=PARAMS):
+    d = datetime.fromisoformat(date)
+    return d.weekday() == p["rebalance_day"] and (p.get("every_weeks", 1) == 1 or
+                                                  d.isocalendar()[1] % p["every_weeks"] == p.get("phase", 0) % p["every_weeks"])
+
+
 def decide(book, P, ind, t, p=PARAMS, force_rebalance=False):
     """At the close of day t: queue sells and buys for the next open. Returns the ranking used."""
     C = P["C"].iloc[t]
     date = P["C"].index[t]
     orders = []
+    k = p.get("ma_confirm", 1)
     for s, h in book["pos"].items():
         c = C.get(s)
-        if c is not None and np.isfinite(c) and c < ind["ma"][s].iloc[t]:
-            orders.append(dict(side="SELL", sym=s, reason=f"closed below its {p['ma']}-day average"))
-    ranks = ranking(P, ind, t, p)
-    d = datetime.fromisoformat(date)
-    is_rebalance = force_rebalance or (d.weekday() == p["rebalance_day"] and
-                                       (p.get("every_weeks", 1) == 1 or
-                                        d.isocalendar()[1] % p["every_weeks"] == p.get("phase", 0) % p["every_weeks"]))
+        if c is not None and np.isfinite(c) and c < ind["ma"][s].iloc[t] and (k == 1 or bool(_under_ma(P, ind, t, [s], k)[s])):
+            orders.append(dict(side="SELL", sym=s, reason=f"closed below its {p['ma']}-day average"
+                                                         + (f" {k} days in a row" if k > 1 else "")))
+    ranks = ranking(P, ind, t, p, held=tuple(book["pos"]))
+    is_rebalance = force_rebalance or is_rebalance_day(date, p)
     if is_rebalance:
         keep = set(ranks[: p["n"] * p["exit_rank"]])
         for s in book["pos"]:
@@ -335,11 +442,12 @@ def decide(book, P, ind, t, p=PARAMS, force_rebalance=False):
                                    reason=f"#{rank} strongest steady uptrend: {gain:+.0%} in {p['window']} trading days, "
                                           f"smoothness {ind['r2'][s].iloc[t]:.2f} out of 1"))
                 slots -= 1
-        if p.get("weight") == "score":
+        if p.get("weight") in WEIGHTED:
             selling = {o["sym"] for o in orders if o["side"] == "SELL"}
             kept = [s for s in ranks if s in book["pos"] and s not in selling]
             kept += [s for s in book["pos"] if s not in selling and s not in kept]
             book["pending_w"] = target_weights(ind, t, kept + [o["sym"] for o in orders if o["side"] == "BUY"], p)
+            book["pending_lev"], book["risk_vol"] = target_lev(P, ind, t, book["pending_w"], p)
     elif p.get("mid_rank") and book["pos"]:
         # mid-cycle swap: a holding that fell far out of the ranking (but hasn't broken its trend, that's sold above)
         # goes; its money moves to the strongest stock not held, if the market trend is up
@@ -363,6 +471,17 @@ def decide(book, P, ind, t, p=PARAMS, force_rebalance=False):
                                           f"(replacing {s}, which faded)"))
     if not is_rebalance:
         book["pending_w"] = None
+        book.pop("pending_lev", None)
+        if p.get("lev_sync") and book["pos"] and not orders:
+            # between rebalances: holdings got wilder than the target allows -> trim all of them evenly at the open
+            vals = {s: h["shares"] * h["last"] for s, h in book["pos"].items()}
+            gross, eq = sum(vals.values()), equity_of(book, {})
+            full = min(len(vals) / p["n"], 1.0)
+            w = {s: v / gross * full for s, v in vals.items()} if gross > 0 else {}
+            lv, vol = target_lev(P, ind, t, w, p)
+            if w and eq > 0 and gross / eq > lv * full * (1 + p["lev_sync"]):
+                book.update(pending_w=w, pending_lev=lv, risk_vol=vol,
+                            pending_why=f"risk trim: holdings swing {vol or 0:.0%} a year, cutting stocks to {lv * full:.0%} of the account")
     book["pending"] = orders
     return ranks
 
@@ -375,6 +494,11 @@ def target_weights(ind, t, syms, p=PARAMS):
     sc = ind["score"].iloc[t]
     raw = np.array([max(float(sc.get(s, np.nan)), 1e-9) if np.isfinite(sc.get(s, np.nan)) else 1e-9 for s in syms])
     raw = raw ** p.get("weight_pow", 1.0)
+    if p.get("weight") in ("score_atr", "inv_atr"):   # size by risk like clenow: calm stocks get more, wild ones less
+        ap = ind["atrp"].iloc[t]
+        a = np.array([float(ap.get(s, np.nan)) for s in syms])
+        a = np.where(np.isfinite(a) & (a > 0), a, np.nanmedian(a) if np.isfinite(a).any() else 1.0)
+        raw = (raw if p["weight"] == "score_atr" else 1.0) / a
     w = raw / raw.sum() * min(len(syms) / p["n"], 1.0)
     cap = p.get("weight_cap")
     for _ in range(20):
@@ -413,12 +537,18 @@ def execute(book, prices, date, equity_now, p=PARAMS, atr=None, retry=False):
             book["pending_w"] = w             # the rebalance waits until every price it needs is in
         book["pending"] = waiting + [o for o in book["pending"] if o["side"] == "BUY"]
         return
-    if w is not None and p.get("weight") == "score":
-        _execute_weighted(book, prices, date, w, lev, p)
+    if w is not None and p.get("weight") in WEIGHTED:
+        pl = book.pop("pending_lev", None)
+        if pl is not None and not p.get("eqc_ma"):   # eqc_* (rejected brakes) keep their old path so old rounds reproduce
+            lev = pl
+        book.update(lev_set=lev, lev_set_on=date)
+        _execute_weighted(book, prices, date, w, lev, p, why=book.pop("pending_why", None))
         book["pending"] = []
         return
+    lev = swap_lev(book, p)
     slot = equity_now * lev / p["n"]
     borrow_room = equity_now * (lev - 1.0)
+    pv = parked_value(book, prices)   # live keeps the held-back part in t-bills, not cash, so it counts as room too
     for o in [o for o in book["pending"] if o["side"] == "BUY"]:
         px = prices.get(o["sym"])
         if o["sym"] in book["pos"]:
@@ -428,7 +558,9 @@ def execute(book, prices, date, equity_now, p=PARAMS, atr=None, retry=False):
                 waiting.append(o)
             continue
         target = o.get("value") or slot   # a mid-cycle replacement gets the money of the stock it replaces
-        alloc = min(book["cash"] + borrow_room, target)
+        alloc = min(book["cash"] + pv + borrow_room, target)
+        if lev <= 1:
+            alloc = min(alloc, book["cash"])   # no borrowing: only spend cash that's actually there
         if alloc < 0.25 * target:
             break
         sh = alloc / (px * (1 + FEE))
@@ -441,7 +573,7 @@ def execute(book, prices, date, equity_now, p=PARAMS, atr=None, retry=False):
     book["pending"] = waiting
 
 
-def _execute_weighted(book, prices, date, w, lev, p):
+def _execute_weighted(book, prices, date, w, lev, p, why=None):
     """Rebalance to target weights: trim holdings that grew too big, top up ones that are too small, buy new ones."""
     ok = lambda s: prices.get(s) is not None and np.isfinite(prices[s])
     eq = equity_of(book, {s: prices[s] for s in book["pos"] if ok(s)})
@@ -454,8 +586,9 @@ def _execute_weighted(book, prices, date, w, lev, p):
                 h["shares"] -= sh
                 book["cash"] += sh * prices[s] * (1 - FEE)
                 book["trades"].append(dict(date=date, side="TRIM", sym=s, price=round(prices[s], 4), shares=round(sh, 4),
-                                           reason=f"grew past its target ({w[s]:.0%} of the account): taking some profit"))
+                                           reason=why or f"grew past its target ({w[s] * lev:.0%} of the account): taking some profit"))
     avg_w = float(np.mean(list(w.values()))) if w else 1.0 / p["n"]
+    pv = parked_value(book, prices)   # see execute(): the held-back part may sit in t-bills
     for s in list(w) + [x for x in buys if x not in w]:
         if not ok(s):
             continue
@@ -466,7 +599,9 @@ def _execute_weighted(book, prices, date, w, lev, p):
         val = h["shares"] * px if h else 0.0
         if h and tgt - val <= band * tgt:
             continue
-        alloc = min(book["cash"] + (lev - 1.0) * eq, tgt - val)
+        alloc = min(book["cash"] + pv + (lev - 1.0) * eq, tgt - val)
+        if lev <= 1:
+            alloc = min(alloc, book["cash"])
         if alloc < (0.1 if h else 0.25) * tgt:
             continue
         sh = alloc / (px * (1 + FEE))
@@ -475,12 +610,12 @@ def _execute_weighted(book, prices, date, w, lev, p):
             h["entry"] = (h["entry"] * h["shares"] + px * sh) / (h["shares"] + sh)
             h["shares"] += sh
             book["trades"].append(dict(date=date, side="ADD", sym=s, price=round(px, 4), shares=round(sh, 4),
-                                       reason=f"strong trend, below its target ({w.get(s, avg_w):.0%} of the account): adding"))
+                                       reason=f"strong trend, below its target ({w.get(s, avg_w) * lev:.0%} of the account): adding"))
         else:
             book["pos"][s] = dict(shares=sh, entry=px, date=date, high=px, stop=px * (1 - p["trail_pct"]) if p.get("trail_pct") else None,
                                   last=px, reason=buys[s]["reason"])
             book["trades"].append(dict(date=date, side="BUY", sym=s, price=round(px, 4), shares=round(sh, 4),
-                                       reason=buys[s]["reason"] + f"; sized at {w.get(s, avg_w):.0%} of the account"))
+                                       reason=buys[s]["reason"] + f"; sized at {w.get(s, avg_w) * lev:.0%} of the account"))
 
 
 def _sell(book, s, px, date, reason, p=PARAMS):
@@ -544,11 +679,46 @@ def own_form(lev, equity_hist, p=PARAMS):
 
 def lev_for(regime, spy_vol, p=PARAMS):
     """How much of the account to invest: no borrowing in a downtrend, more in calm markets, less in wild ones."""
+    v = float(spy_vol) if spy_vol is not None else float("nan")
+    if not np.isfinite(v):
+        # no s&p swing number (a missing close, or a fresh state): take the most careful level, never borrow
+        return float(min([L for _, L in p.get("vol_lev") or []] + [p.get("down_lev", 1.0), 1.0]))
+    if p.get("spy_target"):   # r15 control: smooth version of the ladder, ignores the trend
+        return float(np.clip(p["spy_target"] / max(v, 1e-6), p.get("lev_lo", 0.3), p.get("lev_hi", 1.0)))
     if not regime:
         return p.get("down_lev", 1.0)
-    if p.get("vol_lev") and np.isfinite(spy_vol):
-        return next(L for thr, L in p["vol_lev"] if spy_vol < thr)
+    if p.get("vol_lev"):
+        return next(L for thr, L in p["vol_lev"] if v < thr)
     return p.get("leverage", 1.0)
+
+
+def swap_lev(book, p=PARAMS):
+    """stock share for buys outside a rebalance (swaps, news replacements): with own-vol sizing that's the share set at
+    the last rebalance, not the ladder's"""
+    return book.get("lev_set", p.get("lev_now", 1.0)) if p.get("risk_target") else p.get("lev_now", 1.0)
+
+
+def sleeve_vol(P, t, w, days=63):
+    """how much the picks swing in a year if they were 100% of the account (last `days` of daily moves, correlations in)"""
+    syms = [s for s in w if w[s] > 0 and s in P["C"].columns]
+    if not syms:
+        return None
+    wv = np.array([w[s] for s in syms])
+    wv = wv / wv.sum()
+    X = P["C"][syms].iloc[max(t - days, 0):t + 1].pct_change().iloc[1:].fillna(0.0)
+    v = float(np.sqrt(max(wv @ (X.cov().values * 252) @ wv, 0.0)))
+    return v if np.isfinite(v) and v > 0 else None
+
+
+def target_lev(P, ind, t, w, p=PARAMS):
+    """share of the account for stocks: the fixed ladder (lev_for), or with risk_target set, whatever keeps the picks'
+    swing at risk_target a year (barroso & santa-clara 2015), between lev_lo and lev_hi. returns (share, picks' swing)"""
+    k = lev_for(bool(ind["regime"].iloc[t]), float(ind["spy_vol"].iloc[t]), p)
+    v = sleeve_vol(P, t, w, p.get("risk_days", 63)) if p.get("risk_target") else None
+    if v is None:
+        return float(k), None
+    own = float(np.clip(p["risk_target"] / v, p.get("lev_lo", 0.3), p.get("lev_hi", 1.0)))
+    return (min(own, float(k)) if p.get("risk_cap_ladder") else own), round(v, 4)
 
 
 def backtest(P, ind, p=PARAMS, start=260):
@@ -556,11 +726,15 @@ def backtest(P, ind, p=PARAMS, start=260):
     dates = P["C"].index
     curve = []
     p = dict(p)
+    cr = ind.get("cash_ret") if p.get("tbill_interest") else None
+    cr = cr.to_numpy() if cr is not None else None
     for t in range(start, len(dates)):
         p["lev_now"] = own_form(lev_for(bool(ind["regime"].iloc[t - 1]), float(ind["spy_vol"].iloc[t - 1]), p),
                                 [c[1] for c in curve], p)
         if book["cash"] < 0:  # interest on borrowed money, one trading day
             book["cash"] -= -book["cash"] * p.get("margin_rate", 0.06) / 252
+        elif cr is not None:  # idle cash sits in bil like live, payouts included
+            book["cash"] *= 1 + float(cr[t])
         row = lambda k: P[k].iloc[t].to_dict()
         opens, lows, closes = row("O"), row("L"), row("C")
         eq_prev = curve[-1][1] if curve else book["cash"]
@@ -569,6 +743,7 @@ def backtest(P, ind, p=PARAMS, start=260):
         check_stops(book, lows, opens, dates[t])
         mark(book, closes, ind["atr"].iloc[t].to_dict(), p)
         curve.append((dates[t], equity_of(book, closes)))
+        book.setdefault("expo", []).append(sum(h["shares"] * h["last"] for h in book["pos"].values()) / curve[-1][1])
         if t < len(dates) - 1:
             decide(book, P, ind, t, p, force_rebalance=(t == start))
     return book, curve
@@ -632,8 +807,14 @@ def run_window(P, ind, t0, days, names, p=PARAMS, pred=None):
     rets = P["C"].drop(columns=["SPY"]).pct_change().clip(-0.5, 1.0)
     ew = bot.START_CASH
     frames = []
+    p = dict(p)   # replays at the live stock share, with idle cash in t-bills like backtest() (it used to run at 1.0x)
+    cr = ind.get("cash_ret") if p.get("tbill_interest") else None
+    cr = cr.to_numpy() if cr is not None else None
     decide(book, P, ind, t0, p, force_rebalance=True)
     for t in range(t0 + 1, t0 + days + 1):
+        p["lev_now"] = lev_for(bool(ind["regime"].iloc[t - 1]), float(ind["spy_vol"].iloc[t - 1]), p)
+        if cr is not None and book["cash"] > 0:
+            book["cash"] *= 1 + float(cr[t])
         row = lambda k: P[k].iloc[t].to_dict()
         opens, lows, closes = row("O"), row("L"), row("C")
         eq_prev = frames[-1]["eq"] if frames else bot.START_CASH
@@ -663,11 +844,17 @@ def run_window(P, ind, t0, days, names, p=PARAMS, pred=None):
 def sim_summary(P, ind, ts, days, p=PARAMS):
     """How the bot did across every real past window of a type: the honest 'is this typical' numbers."""
     res, beat = [], 0
+    p = dict(p)   # same stock share and t-bill interest as run_window
+    cr = ind.get("cash_ret") if p.get("tbill_interest") else None
+    cr = cr.to_numpy() if cr is not None else None
     for t0 in ts:
         book = new_book()
         decide(book, P, ind, t0, p, force_rebalance=True)
         eq = bot.START_CASH
         for t in range(t0 + 1, t0 + days + 1):
+            p["lev_now"] = lev_for(bool(ind["regime"].iloc[t - 1]), float(ind["spy_vol"].iloc[t - 1]), p)
+            if cr is not None and book["cash"] > 0:
+                book["cash"] *= 1 + float(cr[t])
             row = lambda k: P[k].iloc[t].to_dict()
             if book["pending"] or book.get("pending_w"):
                 execute(book, row("O"), P["C"].index[t], eq, p)
@@ -702,8 +889,8 @@ def build_sim(P, ind, names, out, per_type=6):
             for k, t0 in enumerate(pick, 1):
                 frames = run_window(P, ind, t0, days, names)
                 name = f"scansim_{kind}_{months}_{k}.json"
-                with open(os.path.join(out, name), "w") as f:
-                    json.dump(dict(kind=kind, months=months, start=P["C"].index[t0], frames=frames), f, default=float, separators=(",", ":"))
+                _dump(os.path.join(out, name), dict(kind=kind, months=months, start=P["C"].index[t0], frames=frames),
+                      default=float, separators=(",", ":"))
                 runs.append(dict(file=name, start=P["C"].index[t0], end=frames[-1]["date"],
                                  bot=round(frames[-1]["eq"] / bot.START_CASH * 100 - 100, 1),
                                  spy=round(frames[-1]["spy"] / bot.START_CASH * 100 - 100, 1)))
@@ -764,131 +951,186 @@ def learn(P=None, base=PARAMS):
 
 
 def journal(book):
-    """Look back at its own closed trades: what worked, what didn't, and the patterns behind the losses."""
-    sells = [t for t in book["trades"] if t["side"] == "SELL"]
-    if not sells:
+    """Look back at its own closed trades: what worked, what didn't, and the patterns behind the losses.
+    one definition (D8): a trade is a round trip from the audit ledger (buy to final sell, trims included)"""
+    try:
+        import audit
+        rows = audit.ledger(book["trades"], FEE)["rows"]
+        names = audit.exits_for(PARAMS)
+    except Exception:
+        return dict(trades=0, lessons=["The trade review is unavailable right now (the audit ledger didn't load)."])
+    if not rows:
         return dict(trades=0, lessons=["No closed trades yet. Lessons appear after its first sells."])
-    wins = [t for t in sells if t["pnl"] > 0]
-    losses = [t for t in sells if t["pnl"] <= 0]
-    days = lambda t: (datetime.fromisoformat(t["date"]) - datetime.fromisoformat(t["held_since"])).days
-    quick = [t for t in losses if days(t) <= 10]
-    by_reason = {}
-    for t in sells:
-        k = ("safety net" if "safety net" in t["reason"] else "trend broke" if "below" in t["reason"]
-             else "rebalanced out" if "fell out" in t["reason"] else t["reason"])
-        by_reason.setdefault(k, []).append(t["ret"])
+    # ledger row: sym, opened, closed, days, cost, entry, exit, pnl, ret, exit kind, ...
+    rets = lambda rs: [r[8] for r in rs if r[8] is not None]
+    avg = lambda rs: round(float(np.mean(rets(rs))) * 100, 1) if rets(rs) else None
+    wins = [r for r in rows if r[7] > 0]
+    losses = [r for r in rows if r[7] <= 0]
+    quick = [r for r in losses if r[3] <= 10]
+    by_kind = {}
+    for r in rows:
+        by_kind.setdefault(r[9], []).append(r)
     lessons = []
     if wins and losses:
-        lessons.append(f"Average win {np.mean([t['ret'] for t in wins]) * 100:+.1f}% vs average loss "
-                       f"{np.mean([t['ret'] for t in losses]) * 100:+.1f}%: momentum works by letting winners run.")
+        lessons.append(f"Average win {avg(wins):+.1f}% vs average loss {avg(losses):+.1f}%: momentum works by letting winners run.")
     if quick:
         lessons.append(f"{len(quick)} of {len(losses)} losses were sold within 10 days of buying: trends that broke right "
                        "away. The 90-day rebuy ban stops it chasing those stocks again.")
-    for k, rs in by_reason.items():
-        lessons.append(f"Sold because '{k}': {len(rs)} times, average result {np.mean(rs) * 100:+.1f}%.")
-    return dict(trades=len(sells), win_rate=round(100 * len(wins) / len(sells)),
-                avg_win=round(float(np.mean([t["ret"] for t in wins])) * 100, 1) if wins else None,
-                avg_loss=round(float(np.mean([t["ret"] for t in losses])) * 100, 1) if losses else None,
-                best=sorted(sells, key=lambda t: -t["ret"])[:3], worst=sorted(sells, key=lambda t: t["ret"])[:3],
-                lessons=lessons)
+    for k, rs in by_kind.items():
+        if avg(rs) is not None:
+            lessons.append(f"Closed because '{names.get(k, k)}': {len(rs)} time{'s' if len(rs) != 1 else ''}, average trip {avg(rs):+.1f}%.")
+    trip = lambda r: dict(sym=r[0], held_since=r[1], date=r[2], pnl=r[7], ret=r[8], reason=names.get(r[9], r[9]))
+    ok = [r for r in rows if r[8] is not None]
+    return dict(trades=len(rows), win_rate=round(100 * len(wins) / len(rows), 1), avg_win=avg(wins), avg_loss=avg(losses),
+                best=[trip(r) for r in sorted(ok, key=lambda r: -r[8])[:3]],
+                worst=[trip(r) for r in sorted(ok, key=lambda r: r[8])[:3]], lessons=lessons, src="ledger")
 
+
+def stock_share(p=PARAMS):
+    """the fixed stock share when every ladder level and the downtrend level agree, else None"""
+    lv = {float(L) for _, L in p.get("vol_lev") or []} | {float(p.get("down_lev", 1.0))}
+    return lv.pop() if len(lv) == 1 else None
+
+
+def share_words(x):
+    """0.75 -> ("3/4", "1/4"): the stock share in words, from the number"""
+    from fractions import Fraction
+    if x is None:
+        return None, None
+    if x >= 1:
+        return "all", "none"
+    f = Fraction(x).limit_denominator(10)
+    return f"{f.numerator}/{f.denominator}", f"{f.denominator - f.numerator}/{f.denominator}"
+
+
+_SH = stock_share()
+_SW, _RW = share_words(_SH)
+_EXPL = "exploratory backtest, Dec 6 (code not committed first)"
 
 RULES = [
-    dict(kept=True, rule="Safety first: half the account in stocks, half in T-bills, no borrowing (was up to 2x borrowing).",
+    dict(id="r15-dial-075", status="live", kept=True,
+         rule=f"{_SW} of the account in stocks, {_RW} in T-bills, no borrowing. My pick from the round 15 menu on Dec 6, for more "
+              "profit with deeper drops. It takes effect at the next full rebalance.",
+         source="Round 15 menu, Dec 6 2026: the fixed rows (0.4x to 1.0x of the account in stocks) of research/exploratory/r15a.log, "
+                "mean of 20 timings x 2 datasets, AI judge and T-bill interest on",
+         evidence=f"{_EXPL}; today's stock list (too rosy). 0.75x row: all stocks 61.9%/yr, 600 biggest 34.5%/yr, average worst "
+                  "drop -22.9% / -24.9%, worst month -16.1% / -19.4%. The old 0.5x row: 41.9% / 23.9%/yr with -15.6% / -16.9% drops. "
+                  "More profit for deeper drops, not a free lunch. A proper confirmation round comes later."),
+    dict(id="r15-tbill-interest", status="live", kept=True, rule="Count the T-bill interest: BIL's price stays flat at about $91 and pays its interest as a monthly cash payout. The paper account now collects those payouts, and only moves as much out of T-bills as the day's buys need (it used to pull everything out and park it straight back, paying the spread twice).",
+         source="Found by checking BIL's real payouts, Dec 6 2026",
+         evidence="Accounting, not a strategy change: a real account gets these payouts. How much it adds: tested in round 15 (exploratory), not confirmed yet. Before this fix the T-bill part earned about 0% on paper."),
+    dict(id="r15-exposure-rules", status="dropped", kept=False, rule="Smarter exposure: size the stock part by how much the picks themselves swing (Barroso & Santa-Clara), by how much the S&P 500 swings (Moreira & Muir), or with a calm / normal / wild ladder, instead of a fixed share.",
+         source="Round 15, Dec 6 2026 (exploratory)", evidence="Tested in round 15 (exploratory), not shipped."),
+    dict(id="r15-hold-up-jumps", status="dropped", kept=False, rule="Let a holding that jumped UP 25%+ in a day (usually earnings) keep its spot instead of being swapped out the next morning.",
+         source="Round 15, Dec 6 2026 (exploratory)", evidence="Tested in round 15 (exploratory), not shipped."),
+    dict(id="r15-picks-sizes-exits", status="dropped", kept=False, rule="Other picks, bet sizes and exits: hold 5 stocks; max 25% in one stock; gentler bets (score^0.5); size by risk (score per ATR, or Clenow's 1/ATR); sell only after 2 closes under the 100-day line; AI judge veto 30%; judge blocks buys only.",
+         source="Round 15, Dec 6 2026 (exploratory)", evidence="Tested in round 15 (exploratory), not shipped."),
+    dict(id="dip-sleeve", status="considered", kept=False, rule="Buy-the-dip add-on: use part of the idle T-bill money to buy short dips in strong stocks.",
+         source="research/sleeve.py, Dec 6 2026 (exploratory); research/sleeve_decision.json",
+         evidence="Buy-the-dip add-on: tested Dec 6 (exploratory), rejected. Every finalist failed its first gate on both datasets, so the idle part stays in T-bills."),
+    dict(id="stock-volume-fade-exit", status="considered", kept=False, rule="Volume-fade exit (from a viral trading-bot post): sell a holding when its 5-day average dollar volume falls 60%+ under its 20-day average at entry.",
+         source="Lee & Swaminathan (2000)",
+         evidence="Considered, not used, not tested: low-volume winners tend to keep running longer (Lee & Swaminathan 2000), so this would likely cut the wrong stocks."),
+    dict(id="r16-gap-guard", status="untested", kept=False, rule="Gap guard: skip (or wait a day on) a buy whose open is more than 3-8% above the close the decision used.",
+         source="Queued for the next round (R16)", evidence="Not tested yet. The backtest has opens, so it can be tested."),
+    dict(id="r14-half-tbills", status="replaced", kept=False, rule=f"(Replaced Dec 6 by {_SW} stocks.) Safety first: half the account in stocks, half in T-bills, no borrowing.",
          source="Training round 14, Nov 5 2026 (440 backtests on the live engine), after the account fell 28% in a week at 2x",
          evidence="Half stocks / half T-bills: all stocks 36%/yr, 600 biggest 24%/yr (S&P 500 about 15%), average worst drop -17% (was -53% / -51%), worst month -12% / -10% (was -45% / -38%). No setup avoided down months: even this one was down in 36-43% of months. Tighter safety nets (10%, 15%) made things worse, not safer: they sell on normal dips and miss the rebound. No borrowing at full size: 48-76%/yr with -31% drops (the next step up if more risk is wanted)."),
-    dict(kept=True, rule="AI judge veto: a machine-learning model (LightGBM, 17 signals per stock, trained on about 200,000 past stock-months) rates every stock that passes the filters, and the bot won't buy or keep the 20% it rates worst.",
+    dict(id="r13-judge-veto", status="live", kept=True, rule="AI judge veto: a machine-learning model (LightGBM, 17 signals per stock, trained on about 200,000 past stock-months) rates every stock that passes the filters, and the bot won't buy or keep the 20% it rates worst.",
          source="Training round 13, Oct 29 2026 (400 backtests on the live engine, judge trained walk-forward so it never saw the future it was graded on)",
          evidence="Veto worst 20%: all stocks 135% to 136%/yr (ahead in 65% of timings), 600 biggest 83.2% to 83.1% (a tie), worst drops unchanged. Letting the judge pick the stocks itself collapsed returns (all stocks 135% to 7%/yr, worst drop -73%): it learned that wild stocks land in the top 10% most often, but they also crash most often. Blends of judge and trend score: 72-113%/yr, all worse. A bigger veto (40%) helped all stocks (+7) but hurt the 600 biggest (-2), so it was rejected."),
-    dict(kept=True, rule="Scan every US stock worth $2B+ and priced $5+ each morning (~2,100 stocks).",
+    dict(id="base-universe", status="live", kept=True, rule="Scan every US stock worth $2B+ and priced $5+ each morning (~2,100 stocks).",
          source="Nasdaq's full stock list", evidence="Covers the whole market, not one company."),
-    dict(kept=True, rule="Rank by how fast and how steadily each stock climbed over 90 trading days.",
+    dict(id="base-rank", status="live", kept=True, rule="Rank by how fast and how steadily each stock climbed over 90 trading days.",
          source="Clenow, 'Stocks on the Move'; Jegadeesh & Titman (momentum); Da, Gurun & Warachka ('frog in the pan')",
          evidence="Its top picks gained +2.8% to +3.4% a month on average vs +1.6% to +1.8% for an average stock."),
-    dict(kept=True, rule="Only buy stocks above their 100-day average, within 25% of their 52-week high, with enough trading.",
+    dict(id="base-uptrend-filters", status="live", kept=True, rule="Only buy stocks above their 100-day average, within 25% of their 52-week high, with enough trading.",
          source="Clenow; George & Hwang (52-week high)", evidence="Keeps it to stocks already in healthy uptrends."),
-    dict(kept=True, rule="Only stocks trading $50M+ a day, and skip any that jumped 20%+ in a single day lately (news spikes, not trends).",
+    dict(id="base-liquidity-jump", status="live", kept=True, rule="Only stocks trading $50M+ a day, and skip any that jumped 25%+ in a single day lately (news spikes, not trends).",
          source="Clenow (jump filter); training round, Oct 20 2026",
          evidence="Mean over 20 rebalance timings, with leverage: all stocks 35% to 70%/yr (ahead in 95% of timings, both halves of the test, smaller worst drop); 600 biggest 46% to 51%/yr (ahead in 80%). The middle setting was chosen, not the luckiest one."),
-    dict(kept=True, rule="Only buy while the S&P 500 is above its 200-day average; otherwise wait in cash.",
+    dict(id="regime-200d", status="live", kept=True, rule="Only buy while the S&P 500 is above its 200-day average; otherwise wait in cash.",
          source="Faber's 10-month rule; O'Neil's 'M' in CAN SLIM; Daniel & Moskowitz on momentum crashes",
          evidence="Without it the worst year in the 9-year test went from -9% to -30%."),
-    dict(kept=True, rule="Hold the 7 strongest and rebalance every 4 weeks. More holdings earned less: 10, 15 and 20 stocks made 15%, 16% and 13% a year vs 22% for 7 (all stocks), and 23%, 16% and 14% vs 33% (600 biggest).",
+    dict(id="hold-7-rebalance", status="live", kept=True, rule="Hold the 7 strongest and rebalance every 4 weeks. More holdings earned less: 10, 15 and 20 stocks made 15%, 16% and 13% a year vs 22% for 7 (all stocks), and 23%, 16% and 14% vs 33% (600 biggest).",
          source="Tested here, averaged over 20 rebalance timings", evidence="Weekly rebalancing earned far less (12%). 'As many as it needs' (holding every stock above a score bar) also earned less than 7."),
-    dict(kept=True, rule="Bet more on the strongest: each stock's share of the account follows its trend score (capped at 35% in one stock), resized at every rebalance.",
+    dict(id="score-weights", status="live", kept=True, rule=f"Bet more on the strongest: each stock's share follows its trend score, capped at {PARAMS['weight_cap']:.0%} of the stock part in one stock"
+              + (f" (at most {PARAMS['weight_cap'] * _SH:.1%} of the account)" if _SH else "") + ", resized at every rebalance.",
          source="Tested here, averaged over 20 rebalance timings", evidence="Beat equal amounts in 85% of timings (all stocks: 21.7% to 25.8%/yr) and 100% (600 biggest: 33.4% to 36.9%). Still ahead with 3x the trading costs."),
-    dict(kept=True, rule="Swap out fading stocks between rebalances: each morning, a holding that dropped out of the top 21 is sold at the open and its money goes straight into the strongest stock the bot doesn't own.",
-         source="Research workflow, Oct 22 2026 (entries-and-exits agent); code audited for look-ahead",
+    dict(id="daily-swap-top21", status="live", kept=True, rule="Swap out fading stocks between rebalances: each morning, a holding that dropped out of the top 21 is sold at the open and its money goes straight into the strongest stock the bot doesn't own.",
+         source="Research workflow, Oct 22 2026 (entries and exits); code audited for look-ahead",
          evidence="Mean of 20 timings vs the rules before it: all stocks 81% to 99%/yr with the worst drop -44% to -38%; 600 biggest 57% to 59%/yr with the worst drop -48% to -44%. Losses shrank at every nearby setting on both datasets; the profit gain is large on all stocks and small on the 600 biggest."),
-    dict(kept=True, rule="Idle cash never sits still: whenever money is waiting (empty slots, or the market trend is down), it goes into a T-bill ETF (BIL) and comes back out the moment the bot needs it to buy stocks.",
-         source="Research workflow, Oct 22 2026 (defensive-assets agent); audit and robustness checks passed",
-         evidence="+0.8 points a year (all stocks) and +0.5 (600 biggest), ahead in all 40 timing runs, no extra risk. Rotating into bonds or gold instead helped on one dataset only, so it was left out."),
-    dict(kept=True, rule="Safety net, checked every 30 seconds: sell a holding the moment it falls 25% under its best close since buying, then don't rebuy it for 90 days.",
+    dict(id="park-tbills", status="live", kept=True, rule="Idle cash never sits still: whenever money is waiting (empty slots, or the market trend is down), it goes into a T-bill ETF (BIL) and comes back out the moment the bot needs it to buy stocks.",
+         source="Research workflow, Oct 22 2026 (defensive assets); audit and robustness checks passed",
+         evidence="The first test left out BIL's monthly payouts, so it undercounted the interest. How much it adds with them: tested in round 15 (exploratory), not confirmed yet. Rotating into bonds or gold instead helped on one dataset only, so it was left out."),
+    dict(id="safety-net-25", status="live", kept=True, rule="Safety net, checked every 30 seconds: sell a holding the moment it falls 25% under its best close since buying, then don't rebuy it for 90 days.",
          source="Tested here, averaged over 20 rebalance timings", evidence="With score weights: 25.8% to 29.8%/yr and worst drop -51% to -41% (all stocks); 36.9% to 39.2%/yr (600 biggest). It triggers only a few times a year."),
-    dict(kept=False, rule="Monthly learning that switches to whatever settings won over the last 12 months.",
+    dict(id="monthly-learning-switch", status="dropped", kept=False, rule="Monthly learning that switches to whatever settings won over the last 12 months.",
          source="Walk-forward test over 4 rebalance timings", evidence="30-31%/yr vs 49% for the fixed rules (all stocks) and 37-39% vs 39% (600 biggest). Its earlier win was luck of one timing. It now runs as a monthly report only."),
-    dict(kept=True, rule="Smart borrowing: while the S&P 500 trend is up, invest 1.5x the account when the market is calm (S&P 500 20-day swings under 15% a year), 1.25x when normal, and no borrowing when it's wild (over 25%) or the trend is down. 6% a year interest on what's borrowed.",
+    dict(id="r11-smart-borrow-1.5x", status="replaced", kept=False, rule="(Replaced by round 14: no borrowing.) Smart borrowing: while the S&P 500 trend is up, invest 1.5x the account when the market is calm (S&P 500 20-day swings under 15% a year), 1.25x when normal, and no borrowing when it's wild (over 25%) or the trend is down. 6% a year interest on what's borrowed.",
          source="Training round, Oct 21 2026 (mean over 20 rebalance timings)",
          evidence="vs flat 1.25x: all stocks 70% to 81%/yr, 600 biggest 51% to 58%/yr, ahead in 100% of timings. Average worst drop deepens from -39%/-44% to -44%/-48%: more profit for more risk, taken only when markets are calm. Flat 1.5x made about the same but with deeper drops."),
-    dict(kept=False, rule="Sector limits (at most 2-3 stocks from one industry).", source="Training round, Oct 21 2026",
+    dict(id="sector-limits", status="dropped", kept=False, rule="Sector limits (at most 2-3 stocks from one industry).", source="Training round, Oct 21 2026",
          evidence="Helped on all stocks (+3%/yr with a cap of 3) but hurt on the 600 biggest (-2%/yr). Not reliable."),
-    dict(kept=True, rule="Read company news and SEC filings for every holding and the next candidates: serious red flags (bankruptcy, delisting, restatement, going concern, fraud action, FDA rejection) block buys and sell holdings; warnings (offerings, guidance cuts, short reports) block buys and sell only if the price falls 5%+ vs the market.",
+    dict(id="news-check", status="live", kept=True, rule="Read company news and SEC filings for every holding and the next candidates: serious red flags (bankruptcy, delisting, restatement, going concern, fraud action, FDA rejection) block buys and sell holdings; warnings (offerings, guidance cuts, short reports) block buys and sell only if the price falls 5%+ vs the market.",
          source="Chan 2003; Tetlock et al. 2008; Loughran & McDonald 2011; event studies on offerings, restatements, bankruptcy",
          evidence="Bad news drifts for weeks; good news is priced in within hours, so good news only breaks ties. Not backtested here (no free headline history); a protective rule."),
-    dict(kept=True, rule="Rescan all ~2,100 stocks (including 440+ foreign companies listed in the US) with live prices every 30 seconds: live leaderboard, today's movers, sell-line and safety-net warnings.",
+    dict(id="live-rescan-30s", status="live", kept=True, rule="Rescan all ~2,100 stocks (including 440+ foreign companies listed in the US) with live prices every 30 seconds: live leaderboard, today's movers, sell-line and safety-net warnings.",
          source="Your request", evidence="Re-ranking or swapping buys at the open did not beat the tested daily rules (24-26% vs 24%/yr; 35-41% vs 38%), so the rescan watches and reports but the daily rules decide."),
-    dict(kept=True, rule="Check every holding every 30 seconds during market hours using live prices.",
+    dict(id="check-holdings-30s", status="live", kept=True, rule="Check every holding every 30 seconds during market hours using live prices.",
          source="Your request", evidence="Fast fills at the open and the safety net acts within 30 seconds; buys and rebalances still follow the tested daily rules."),
-    dict(kept=True, rule="Sell the morning after a holding closes below its 100-day average, then move on: no rebuying it for 90 days.",
+    dict(id="exit-ma-ban", status="live", kept=True, rule="Sell the morning after a holding closes below its 100-day average, then move on: no rebuying it for 90 days.",
          source="Clenow's exit; tested here", evidence="The 90-day ban cost nothing; banning forever cost 2-4% a year."),
-    dict(kept=False, rule="Tight stops: sell on a 10-20% dip from the high, a 5-12% drop in one day, or an 8-15% loss from the buy price.", source="Common trading advice",
+    dict(id="tight-stops", status="dropped", kept=False, rule="Tight stops: sell on a 10-20% dip from the high, a 5-12% drop in one day, or an 8-15% loss from the buy price.", source="Common trading advice",
          evidence="Every version earned less, most of them far less (3-18% a year vs 22% on all stocks): strong stocks dip and recover, and the bot ends up selling low."),
-    dict(kept=False, rule="Refill a freed slot right away with the next-best stock instead of waiting for the rebalance.", source="Tested here",
+    dict(id="refill-slots", status="dropped", kept=False, rule="Refill a freed slot right away with the next-best stock instead of waiting for the rebalance.", source="Tested here",
          evidence="About the same return with a deeper worst drop (-39% vs -35%)."),
-    dict(kept=False, rule="Portfolio stop: sell everything after the account falls 15-20% from its peak.", source="Tested here",
+    dict(id="portfolio-stop", status="dropped", kept=False, rule="Portfolio stop: sell everything after the account falls 15-20% from its peak.", source="Tested here",
          evidence="15%: 24% to 15%/yr; 20%: 24% to 23%/yr. It sold near bottoms and missed the rebounds."),
-    dict(kept=False, rule="Rank by nearness to the 52-week high alone.", source="George & Hwang",
+    dict(id="rank-52w-high", status="dropped", kept=False, rule="Rank by nearness to the 52-week high alone.", source="George & Hwang",
          evidence="About 0% a year as a stand-alone ranking."),
-    dict(kept=False, rule="Borrow 1.5x or 1.75x all the time, whatever the market mood.", source="Training round, Oct 20 2026",
+    dict(id="borrow-flat", status="dropped", kept=False, rule="Borrow 1.5x or 1.75x all the time, whatever the market mood.", source="Training round, Oct 20 2026",
          evidence="More profit (all stocks 35% to 39-42%/yr) but the average worst drop went from -42% to -48% and -54%. Too much risk."),
-    dict(kept=False, rule="Hold many more stocks (10, 15, 20, 30), also with extra weight on the strongest.", source="Training rounds, Oct 20-21 2026",
+    dict(id="more-stocks", status="dropped", kept=False, rule="Hold many more stocks (10, 15, 20, 30), also with extra weight on the strongest.", source="Training rounds, Oct 20-21 2026",
          evidence="Every step up earned less with today's rules: 72%, 65%, 58%, 48% vs 81%/yr (all stocks); 52%, 46%, 41%, 35% vs 58% (600 biggest). Losses shrink a little too, but 7 makes the most money."),
-    dict(kept=False, rule="Brake: stop borrowing after the account falls 10-20% from its peak.", source="Training round, Oct 21 2026",
+    dict(id="drawdown-brake", status="dropped", kept=False, rule="Brake: stop borrowing after the account falls 10-20% from its peak.", source="Training round, Oct 21 2026",
          evidence="Cut the average worst drop from -44% to -37/-40% but gave up 16-18 points a year (all stocks) and 7-10 (600 biggest)."),
-    dict(kept=False, rule="Profit lock: once the account reaches a new high, never let it fall back below it (or below 50-90% of the gain): sell everything when it dips under that line.",
+    dict(id="profit-lock", status="dropped", kept=False, rule="Profit lock: once the account reaches a new high, never let it fall back below it (or below 50-90% of the gain): sell everything when it dips under that line.",
          source="Training round, Oct 22 2026 (your request)",
          evidence="Locking 100% of gains: 81% to 26%/yr (all stocks) and 58% to 20% (600 biggest), and the worst drop barely improved. It sold on every dip, sat in cash, and missed the rebounds. Locking 50% only after a +10% gain cost 6-10 points a year. The 25% safety net per stock is the version that tested well."),
-    dict(kept=True, rule="Higher risk, chosen by Iyan (Oct 27): borrow 2x when the S&P 500 swings under 15% a year, 1.5x up to 25%, none above that or in a downtrend.",
+    dict(id="r10-borrow-2x", status="replaced", kept=False, rule="(Replaced by round 14 after the -28% week.) Higher risk, chosen by Iyan (Oct 27): borrow 2x when the S&P 500 swings under 15% a year, 1.5x up to 25%, none above that or in a downtrend.",
          source="Training round 10 (960 backtests on the live engine)",
          evidence="vs 1.5x/1.25x: all stocks 97% to 124%/yr, 600 biggest 59% to 72%/yr, ahead in 100% of timings, same return per unit of risk. The cost: average worst drop -38% to -47% (all) and -44% to -54% (600 biggest), worst single month about -35%. 2x is the most a US broker lends overnight."),
-    dict(kept=True, rule="Jump filter loosened to 25% (was 20%): stocks that jumped up to 25% in one day can still be bought.",
+    dict(id="r12-jump-25", status="live", kept=True, rule="Jump filter loosened to 25% (was 20%): stocks that jumped up to 25% in one day can still be bought.",
          source="Training round 12, Oct 28 2026 (520 backtests on the live engine, with 2x borrowing)",
          evidence="All stocks 124% to 135%/yr (ahead in 75% of timings), 600 biggest 72% to 83% (100%); return per unit of risk rose on both. Worst drop -47% to -53% on all stocks but -54% to -51% on the 600 biggest. Rejected in the same round: 20% or 30% safety nets, 70/120-day trends, stricter liquidity or 52-week-high filters, swapping later (top 24)."),
-    dict(kept=False, rule="More borrowing in calm markets: 1.75x when the S&P 500 swings under 15% a year, 1.4x up to 25%, none above that or in a downtrend.",
+    dict(id="r11-borrow-1.75", status="dropped", kept=False, rule="More borrowing in calm markets: 1.75x when the S&P 500 swings under 15% a year, 1.4x up to 25%, none above that or in a downtrend.",
          source="Training rounds 10-11, Oct 26-27 2026 (1,360 backtests on the live engine)",
          evidence="vs 1.5x/1.25x: all stocks 97% to 111%/yr, 600 biggest 59% to 66%/yr, ahead in 100% of timings; average worst drop -38% to -43% and -44% to -50%, back to about the risk level before the daily swaps. Every nearby setting also won, and it still wins at 10% interest on borrowed money. Borrowing 2x with 5 stocks earned more (135%) but with -52% to -57% drops: rejected."),
-    dict(kept=False, rule="Self-correction by results: borrow less after a losing stretch, ban stocks that lost money, tighten the net on big winners.",
+    dict(id="r9-self-correction", status="dropped", kept=False, rule="Self-correction by results: borrow less after a losing stretch, ban stocks that lost money, tighten the net on big winners.",
          source="Training round 9, Oct 25 2026", evidence="Each cost more profit than it saved (e.g. borrowing less when losing: 97% to 83-85%/yr). The bot learns through the rules that tested well: the 90-day ban after a broken trend, the safety net, and daily swaps out of fading stocks."),
-    dict(kept=False, rule="Dodge earnings: sell a holding before its earnings report (or don't buy one that reports within days), or favor stocks that just beat estimates / drop ones that just missed.",
+    dict(id="earnings-dodge", status="dropped", kept=False, rule="Dodge earnings: sell a holding before its earnings report (or don't buy one that reports within days), or favor stocks that just beat estimates / drop ones that just missed.",
          source="Training round, Oct 23 2026, using 10 years of Nasdaq earnings dates and surprises (137,846 reports)",
          evidence="Selling before earnings cut returns from 99% to 59%/yr (all stocks) and 59% to 40% (600 biggest): momentum stocks make much of their money on earnings day. Skipping buys near earnings, chasing beats and dropping misses all did the same or worse. The bot holds through earnings and shows the next report date."),
-    dict(kept=False, rule="Market breadth (share of stocks above their 200-day average) as the regime or the borrowing signal; ranking by a stock's own move after removing the market's (residual momentum); scaling exposure by the bot's own recent volatility.",
+    dict(id="breadth-residual-volscale", status="dropped", kept=False, rule="Market breadth (share of stocks above their 200-day average) as the regime or the borrowing signal; ranking by a stock's own move after removing the market's (residual momentum); scaling exposure by the bot's own recent volatility.",
          source="Research workflow, Oct 22 2026",
          evidence="None beat the current rules on both datasets. Volatility scaling cut losses on all stocks but cost profit; breadth-based borrowing only added risk; residual momentum lost on the 600 biggest."),
-    dict(kept=False, rule="Blend 60, 90 and 120-day trends into one ranking.", source="Training round, Oct 22 2026",
+    dict(id="blend-windows", status="dropped", kept=False, rule="Blend 60, 90 and 120-day trends into one ranking.", source="Training round, Oct 22 2026",
          evidence="Lost on all stocks (61-75% vs 81%/yr) and was mixed on the 600 biggest (56-59% vs 58%)."),
-    dict(kept=False, rule="Sell everything the day the S&P 500 drops below its 200-day average.", source="Training round, Oct 21 2026",
+    dict(id="regime-sell-all", status="dropped", kept=False, rule="Sell everything the day the S&P 500 drops below its 200-day average.", source="Training round, Oct 21 2026",
          evidence="Earned less (78% vs 81%/yr, 52% vs 58%) with the same or deeper drops: it sold into dips that recovered."),
 ]
 REALITY = ("Paper money only. The tests use today's list of stocks, which leaves out companies that collapsed, so real "
            "results would be lower. The bot's top picks rose about as often as an average stock (54-57% of months); "
-           "its edge is that its winners win bigger. A study of 19,646 day traders (Chague et al.) found 97% of those "
+           "what sets it apart is that its winners win bigger. A study of 19,646 day traders (Chague et al.) found 97% of those "
            "who kept at it lost money: be skeptical of any strategy, including this one.")
 
 
 # ---------------------------------------------------------------- live paper trading (run every few minutes)
 
-STATE_FILE = os.path.join(HERE, "scanner_state.json")
+STATE_FILE = os.environ.get("ISB_STATE") or os.path.join(HERE, "scanner_state.json")   # local test runs point this at a copy
+FLAGS = os.path.dirname(os.path.abspath(STATE_FILE)) if os.environ.get("ISB_STATE") else HERE   # .alert/.changed live next to the state, so test copies never touch the repo
+CI = os.environ.get("GITHUB_ACTIONS") == "true"
 
 
 def _live_prices(symbols):
@@ -960,6 +1202,175 @@ def next_rebalance(day, p=PARAMS):
     return None
 
 
+def tbill_move(st, dollars):
+    """log a t-bill move (+ into bil, - out) and its modeled cost: [t, dollars, fee rate]"""
+    st.setdefault("tbill_moves", []).append([int(time.time()), round(dollars, 2), PARK_FEE])
+    st["tbill_moves"] = st["tbill_moves"][-500:]
+    st["tbill_fees"] = round(st.get("tbill_fees", 0.0) + abs(dollars) * PARK_FEE, 2)
+
+
+def credit_payouts(st, book, payouts, today, sym, note):
+    """credit each bil ex-date with the shares held at the close before it (st.bil_sh). payout_last only moves
+    after an event is handled, so a late yahoo listing still gets paid at a later check"""
+    bs = st.get("bil_sh") or {}
+    for d, amt in sorted(payouts):
+        if not (st.get("payout_last", st.get("start_date", today)) < d <= today):
+            continue
+        prior = [k for k in bs if k < d]
+        sh = float(bs[max(prior)]) if prior else 0.0
+        got = sh * amt
+        if got > 0:
+            book["cash"] += got
+            st["tbill_paid"] = round(st.get("tbill_paid", 0.0) + got, 2)
+            st.setdefault("payouts", []).append(dict(date=today, ex_date=d, sym=sym, per_share=round(amt, 4),
+                                                     shares=round(sh, 4), shares_day=max(prior), amount=round(got, 2)))
+            st["payouts"] = st["payouts"][-60:]
+            note(f"{sym} paid ${got:,.2f} of T-bill interest (${amt:.3f} a share, ex-date {d}).", "trade")
+        st["payout_last"] = d
+
+
+def compact_equity(points, now=None):
+    """thin the saved account history so it never has to be cut: every 30 s for the last 7 days, one per 5 min up to
+    60 days back, one per 30 min before that. first and last points always stay. running it twice changes nothing"""
+    if len(points) < 3:
+        return points
+    now = now or points[-1][0]
+    out, last_b = [points[0]], None
+    for pt in points[1:-1]:
+        age = now - pt[0]
+        step = 0 if age <= 7 * 86400 else 300 if age <= 60 * 86400 else 1800
+        if not step:
+            out.append(pt)
+            continue
+        b = (step, pt[0] // step)
+        if b == last_b:
+            out[-1] = pt          # keep the newest point in each bucket
+        else:
+            out.append(pt)
+        last_b = b
+    out.append(points[-1])
+    return out
+
+
+def net_trips(closes, pct):
+    """how often a pct safety net would have tripped: walk the closes, trip when one is pct under the running peak,
+    then start the peak over at that close"""
+    if not pct:
+        return None
+    n, peak = 0, None
+    for x in closes:
+        if x is None or not np.isfinite(x):
+            continue
+        peak = x if peak is None else max(peak, x)
+        if x <= peak * (1 - pct):
+            n += 1
+            peak = x
+    return n
+
+
+def exit_facts(P, ind, t, book, p=PARAMS):
+    """facts only, per holding: how far it is above its sell line and its safety net, and how often a net like it
+    would have tripped in the stock's last 2 years (504 sessions). no odds, no projections"""
+    out = {}
+    C = P["C"]
+    for s, h in book["pos"].items():
+        if s not in C.columns:
+            continue
+        c = C[s].iloc[max(0, t - 503): t + 1].dropna().to_numpy()
+        px, line, net = float(C[s].iloc[t]), float(ind["ma"][s].iloc[t]), h.get("stop")
+        ok = lambda v: v is not None and np.isfinite(v) and v > 0
+        out[s] = dict(line=round(line, 2) if ok(line) else None,
+                      line_room=round(px / line - 1, 4) if ok(line) and ok(px) else None,
+                      net=round(net, 2) if ok(net) else None,
+                      net_room=round(px / net - 1, 4) if ok(net) and ok(px) else None,
+                      net_trips_2y=net_trips(c, p.get("trail_pct")), sessions=int(len(c)))
+    return out
+
+
+def px_hist(P, t, book, ranks):
+    """closes for the site's sparklines: 121 days for holdings, planned orders and anything sold in the last 10
+    sessions, 30 days for the rest of the top 21. arrays end on the scan's close"""
+    days = list(P["C"].index[max(0, t - 120): t + 1])
+    cut = days[-10] if len(days) >= 10 else days[0]
+    recent = {x["sym"] for x in book["trades"] if x["side"] == "SELL" and x["date"] >= cut}
+    full = set(book["pos"]) | {o["sym"] for o in book["pending"]} | recent
+    r2 = lambda v: round(float(v), 2) if np.isfinite(v) else None
+    c = {}
+    for s in sorted(full) + [x for x in ranks[:21] if x not in full]:
+        if s not in P["C"].columns:
+            continue
+        n = 121 if s in full else 30
+        c[s] = [r2(v) for v in P["C"][s].iloc[max(0, t - n + 1): t + 1]]
+    return dict(days=days, c=c)
+
+
+def _audit(st, note, what, fn, *a):
+    """reporting only: an audit hook that breaks never stops a trade. one system note a day about it.
+    fn can be the name of an audit.py function, so even a broken audit.py can't stop a tick"""
+    try:
+        if isinstance(fn, str):
+            import audit
+            fn = getattr(audit, fn)
+        return fn(*a)
+    except Exception as e:
+        _audit_failed(st, note, what, e)
+        return None
+
+
+def _audit_failed(st, note, what, e):
+    day = datetime.now(bot.ET).date().isoformat()
+    st["audit_error"] = f"{what}: {type(e).__name__}: {e}"[:200]
+    if note and st.get("audit_note_day") != day:
+        st["audit_note_day"] = day
+        note(f"audit failed ({what}: {type(e).__name__}); trading unaffected.", "system")
+
+
+def _safe(o):
+    """nan/inf -> null all the way down, so the browser's JSON.parse never chokes"""
+    if isinstance(o, float):
+        return o if np.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: _safe(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_safe(v) for v in o]
+    if isinstance(o, np.generic):
+        return _safe(o.item())
+    return o
+
+
+SCANNER_ONLY = ("audit_note_day", "bil_sh_bf")   # bookkeeping that never goes on the site
+
+
+def publish(st, eq, prices, p, note=None):
+    """the scanner.json dict: audit.publish_view, or if that breaks, the old view (state-only keys out, no nan)"""
+    try:
+        import audit
+        out = audit.publish_view(st, eq, prices, p, bot.START_CASH)
+    except Exception as e:
+        _audit_failed(st, note, "view", e)
+        try:
+            import audit
+            drop = set(audit.STATE_ONLY)
+        except Exception:
+            drop = {"audit_scan", "audit_hist", "audit_skips", "audit_last", "tbill_paid", "payouts", "payout_last",
+                    "payout_check", "tbill_fees", "tbill_moves", "bil_sh", "bil_tr", "sleeve_vol_now", "_universe"}
+        pts, old, b_ = st["book"].get("equity") or [], [], None
+        for e in pts[:-900]:   # emergency thinning: the last ~session as is, hourly before it
+            if e[0] // 3600 != b_:
+                old.append(e)
+                b_ = e[0] // 3600
+        out = dict({k: v for k, v in st.items() if k not in drop}, book=dict(st["book"], equity=old + pts[-900:]),
+                   log=st.get("log", [])[-300:], equity_now=round(eq, 2), start_cash=bot.START_CASH, params=p,
+                   spy_now=prices.get("SPY"), prices={s: round(v, 4) for s, v in prices.items()})
+    try:   # always the ledger definition (D8), even if the state still holds an older per-sell journal
+        out["journal"] = journal(st["book"])
+    except Exception:
+        pass
+    for k in SCANNER_ONLY:
+        out.pop(k, None)
+    return _safe(out)
+
+
 def _market_open(now):
     return now.weekday() < 5 and (9, 30) <= (now.hour, now.minute) < (16, 0)
 
@@ -972,6 +1383,14 @@ def live_tick(p=PARAMS, out_dir=None):
     book = st["book"]
     before = (len(book["trades"]), len(st["log"]))
     note = lambda msg, kind="info": st["log"].append([int(time.time()), msg, kind])
+    alert = os.path.join(FLAGS, ".alert")
+    if os.path.exists(alert):   # written by the loop (a restored state, a changed judge file...)
+        try:
+            for line in open(alert).read().splitlines():
+                if line.strip():
+                    note(line.strip(), "system")
+        finally:
+            os.remove(alert)
 
     # monthly review (outside market hours): replay the past year with 27 setting combos and report what would have won.
     # It does NOT switch settings: in walk-forward tests, chasing last year's winner earned 30-39%/yr vs 39-49% for
@@ -985,7 +1404,8 @@ def live_tick(p=PARAMS, out_dir=None):
                          (p["n"], p["window"], p["every_weeks"])), None)
             note(f"Monthly review of the last 12 months ({learned['since']} to {learned['until']}): the best combo was "
                  f"{b['n']} stocks, {b['window']}-day trends, every {b['every_weeks']} weeks ({b['ret']:+.1f}%); the current "
-                 f"rules made {mine['ret']:+.1f}%. Keeping the current rules: switching to last year's winner lost in testing."
+                 f"rules made {mine['ret']:+.1f}% (a quick replay without the AI judge or T-bill interest). Keeping the current "
+                 "rules: switching to last year's winner lost in testing."
                  if mine else "Monthly review done.", "learn")
         except Exception as e:
             note(f"Monthly review failed ({type(e).__name__}); rules unchanged.")
@@ -1017,7 +1437,10 @@ def live_tick(p=PARAMS, out_dir=None):
         if raised:
             note("Safety nets raised after new highs: " + ", ".join(f"{s} to ${book['pos'][s]['stop']:,.2f}" for s in raised), "risk")
         first = not book["trades"] and not book["pos"]
-        ranks = decide(book, P, ind, t, p, force_rebalance=first)
+        missed = [d for d in P["C"].index[:t] if st.get("scan_date", d) < d and is_rebalance_day(d, p)]
+        if missed and not is_rebalance_day(P["C"].index[t], p):
+            note(f"The bot was down on rebalance day {missed[-1]}, so it rebalances now instead of waiting 4 weeks.", "scan")
+        ranks = decide(book, P, ind, t, p, force_rebalance=first or bool(missed))
         regime = bool(ind["regime"].iloc[t])
         st["judge"] = {s: jv[s] for s in set(ranks[:60]) | set(book["pos"]) if jv and s in jv}
         st["atr"] = {o["sym"]: float(ind["atr"][o["sym"]].iloc[t]) for o in book["pending"] if o["side"] == "BUY"}
@@ -1055,14 +1478,65 @@ def live_tick(p=PARAMS, out_dir=None):
         st["earnings_next"] = {s: cal[s] for s in book["pos"] if s in cal}
         st["_universe"] = dict(date=P["C"].index[t], cols=["sym", "name", "sector", "price", "rank", "gain90", "smooth",
                                                           "of_high", "ma100", "why_not", "earn"], rows=allv, passed=len(ranks))
-        st["holding_status"] = {s: (why_filtered(P, ind, t, s, p) or f"rank #{ranks.index(s) + 1}" if s in ranks else
+        st["holding_status"] = {s: (f"rank #{ranks.index(s) + 1}" if s in ranks else
                                     why_filtered(P, ind, t, s, p) or "outside the ranking") for s in book["pos"]}
         st["names"] = {s: names.get(s, {}).get("name", "") for s in set(book["pos"]) | {o["sym"] for o in book["pending"]}}
-        orders = ", ".join(f"{o['side']} {o['sym']}" for o in book["pending"]) or "no changes"
+        # reporting only from here to the note: none of it changes an order
+        held_v = {s: h["shares"] * h["last"] for s, h in book["pos"].items()}
+        st["sleeve_vol_now"] = _audit(st, note, "picks swing", sleeve_vol, P, t, held_v, p.get("risk_days", 63)) if held_v else None
+        st["exit_facts"] = _audit(st, note, "exit facts", exit_facts, P, ind, t, book, p) or {}
+        st["px_hist"] = _audit(st, note, "price history", px_hist, P, t, book, ranks)
+        if p.get("park"):
+            try:   # bil's daily total return (payouts in), for the mix benchmark
+                br = tbill_returns(P["C"].index, p["park"])
+                since = st.get("start_date") or P["C"].index[t]
+                btr = st.setdefault("bil_tr", {})
+                btr.update({d: round(float(v), 6) for d, v in br.items() if d >= since and np.isfinite(v)})
+            except Exception:
+                pass   # no yahoo today: the mix just doesn't get those days' t-bill part until the next scan
+        if "audit_hist" not in st:   # first run: rebuild the scans since nov 5 from the saved prices (once, ~15 s)
+            _audit(st, note, "backfill", "backfill", st, P, ind, p)
+        scan = _audit(st, note, "scan", "scan_stocks", P, ind, t, ranks, book, p, names, UNIVERSE_PRE)
+        if scan:
+            st["audit_scan"] = scan
+            _audit(st, note, "history", "put_hist", st, scan, today)
+        else:
+            st.pop("audit_scan", None)   # better no table than yesterday's passed off as today's
+        orders =", ".join(f"{o['side']} {o['sym']}" for o in book["pending"]) or "no changes"
         note(f"Scanned {len(uni)} stocks ({len(ranks)} passed every filter). Market trend "
              f"{'OK' if regime else 'DOWN: no new buys'}. Plan for the open: {orders}.", "scan")
         if "start_spy" not in st:
             st["start_spy"], st["start_date"] = st["spy_close"], st["scan_date"]
+
+    if "tbill_moves" not in st:   # one time: rebuild the t-bill moves from the log (they cost 0.05% a side back then)
+        mv = []
+        for t_, msg, *_ in st["log"]:
+            m = re.match(r"(Moved|Parked|Took back) \$([\d,]+\.\d\d)", msg)
+            if m and "T-bills" in msg:
+                mv.append([t_, (1 if m.group(1) == "Parked" else -1) * float(m.group(2).replace(",", "")), 0.0005])
+        st["tbill_moves"], st["tbill_fees"] = mv, round(sum(abs(x[1]) for x in mv) * 0.0005, 2)
+        if book.get("parked") and not book["parked"].get("since") and mv:
+            book["parked"]["since"] = datetime.fromtimestamp(mv[0][0], bot.ET).date().isoformat()
+
+    for m in st["tbill_moves"]:
+        if len(m) == 2:
+            m.append(0.0005)   # moves before the fee change cost 0.05% a side
+    if "bil_sh" not in st:   # one time: bil shares held at each close before the snapshots existed (flagged)
+        sl = book.get("parked")
+        since = (sl or {}).get("since") or "9"
+        st["bil_sh"] = {d: (round(sl["shares"], 4) if sl and d >= since else 0.0) for d in sorted(st.get("days", {}))}
+        st["bil_sh_bf"] = max(st["bil_sh"]) if st["bil_sh"] else None
+
+    # bil's price stays flat, its interest comes as a monthly payout: the paper book collects it too. yahoo posts the
+    # events late, so it looks again every hour until it's credited
+    hour = now.strftime("%Y-%m-%dT%H")
+    if p.get("tbill_interest") and p.get("park") and st.get("payout_check") != hour:
+        st["payout_check"] = hour
+        try:
+            payouts = tbill_payouts(p["park"])
+        except Exception:
+            payouts = []
+        credit_payouts(st, book, payouts, today, p["park"], note)
 
     # ---- news: holdings, planned buys and the next candidates (cached 15 min; failures never block trading)
     import news as NEWS
@@ -1086,6 +1560,7 @@ def live_tick(p=PARAMS, out_dir=None):
     if book["pending"] and any(o["side"] == "BUY" and bad(o["sym"]) for o in book["pending"]):
         keep = [o for o in book["pending"] if not (o["side"] == "BUY" and bad(o["sym"]))]
         dropped = [o["sym"] for o in book["pending"] if o["side"] == "BUY" and bad(o["sym"])]
+        values = [o.get("value") for o in book["pending"] if o["side"] == "BUY" and bad(o["sym"])]
         taken = set(book["pos"]) | {o["sym"] for o in keep}
         for sym in cand:
             if len(keep) - sum(o["side"] == "SELL" for o in keep) >= len(book["pending"]) - sum(o["side"] == "SELL" for o in book["pending"]):
@@ -1093,12 +1568,17 @@ def live_tick(p=PARAMS, out_dir=None):
             if sym in taken or bad(sym) or book.get("banned", {}).get(sym, "") > today:
                 continue
             row = next(r for r in st["top"] if r["sym"] == sym)
-            keep.append(dict(side="BUY", sym=sym, rank=row["rank"], reason=f"#{row['rank']} strongest steady uptrend "
-                             f"(replacing a buy blocked by news): {row['gain90']:+.0%} in {p['window']} trading days"))
+            o = dict(side="BUY", sym=sym, rank=row["rank"], reason=f"#{row['rank']} strongest steady uptrend "
+                     f"(replacing a buy blocked by news): {row['gain90']:+.0%} in {p['window']} trading days")
+            v = values.pop(0) if values else None
+            if v:
+                o["value"] = v   # a swap's replacement gets the faded stock's money, same as the buy it replaces
+            keep.append(o)
             taken.add(sym)
         book["pending"] = keep
         for sym in dropped:
             note(f"Skipped buying {sym}: {nv[sym]['summary']}", "news")
+            _audit(st, None, "skip", "skip", st, sym, "VETO", "news", nv[sym].get("summary") or "")
     # holdings with a serious red flag are sold; a warning sells only if the price confirms (down 5%+ vs the market)
     for sym in list(book["pos"]):
         v = nv.get(sym, {})
@@ -1110,7 +1590,7 @@ def live_tick(p=PARAMS, out_dir=None):
     prices = {s: v["price"] for s, v in live.items()}
     spy_t = (live.get("SPY") or {}).get("t") or 0
     open_now = _market_open(now) and time.time() - spy_t < 900
-    if _market_open(now) and not open_now and st.get("holiday_note") != today:
+    if _market_open(now) and not open_now and (now.hour, now.minute) >= (9, 45) and st.get("holiday_note") != today:
         st["holiday_note"] = today
         note("The clock says the market is open but there are no fresh prices (a market holiday or a data outage). "
              "No orders until live prices return.", "system")
@@ -1125,9 +1605,25 @@ def live_tick(p=PARAMS, out_dir=None):
                    f"because the trend is up and {mood}" if p["lev_now"] > 1 else
                    "target 1.00x, no borrowing, because " + ("the market trend is down" if not st.get("regime") else mood)
                    if p["lev_now"] == 1 else
-                   f"target {p['lev_now']:.2f}x: {p['lev_now']:.0%} in stocks, the rest safe in T-bills, to keep drops small")
-    st["risk"] = dict(exposure=round(actual, 3), target=p["lev_now"], spy_vol=st.get("spy_vol"),
+                   f"target {p['lev_now']:.2f}x: {share_words(p['lev_now'])[0]} of the account in stocks, the rest in T-bills")
+    if st.get("audit_e0") is None and not st.get("risk_hist"):
+        # the share in force before the history starts (0.5 since nov 5), so the mix benchmark doesn't redo the past at the new one
+        st["audit_e0"] = (st.get("risk") or {}).get("target", p["lev_now"])
+    pv = parked_value(book, prices)
+    fin = lambda v, k=4: round(float(v), k) if v is not None and np.isfinite(v) else None
+    st["risk"] = dict(exposure=round(actual, 3), target=p["lev_now"], mode="vol target" if p.get("risk_target") else "fixed",
+                      sleeve_vol=fin(book.get("risk_vol")), sleeve_vol_now=fin(st.get("sleeve_vol_now")),
+                      risk_target=p.get("risk_target"), lo=p.get("lev_lo"), hi=p.get("lev_hi"), spy_vol=fin(st.get("spy_vol")),
+                      parts=dict(stocks=round(gross, 2), dip=None, bills=round(pv, 2), cash=round(book["cash"], 2)),
                       note=f"Invested {actual:.2f}x the account now; {target_note}. New sizes apply at the next rebalance.")
+    if now.weekday() < 5:   # one row a weekday: [day, target, picks' swing, s&p swing]
+        rh = st.setdefault("risk_hist", [])
+        row = [today, p["lev_now"], st["risk"]["sleeve_vol_now"], st["risk"]["spy_vol"]]
+        if rh and rh[-1][0] == today:
+            rh[-1] = row
+        else:
+            rh.append(row)
+        st["risk_hist"] = rh[-300:]
     if st.get("last_target") is not None and st["last_target"] != p["lev_now"]:
         note(f"Risk level changed: {target_note}.", "risk")
     st["last_target"] = p["lev_now"]
@@ -1169,8 +1665,13 @@ def live_tick(p=PARAMS, out_dir=None):
             note(f"Live rescan failed ({type(e).__name__}); using the morning scan.", "system")
         if book["pending"] or book.get("pending_w"):
             done = len(book["trades"])
-            freed = unpark(book, prices)   # T-bill cash comes back first so it can fund the stock buys
+            # T-bill cash comes back first, but only what the buys need (sell-only days don't touch it). Dec 1 moved
+            # $6,385 out and straight back in the same second, paying the spread twice for nothing
+            buying = any(o["side"] == "BUY" for o in book["pending"]) or book.get("pending_w") is not None
+            need = cash_needed(book, prices, equity_of(book, prices), p) if buying else 0.0
+            freed = unpark(book, prices, None if need is None else need)
             if freed:
+                tbill_move(st, -freed)
                 note(f"Moved ${freed:,.2f} out of T-bills ({p['park']}) to fund today's trades.", "trade")
             execute(book, prices, today, equity_of(book, prices), p, st.get("atr"), retry=True)
             if book["pending"] or book.get("pending_w"):
@@ -1180,11 +1681,19 @@ def live_tick(p=PARAMS, out_dir=None):
                     note(f"Waiting for live prices before filling: {waiting}. Retrying every 30 seconds.", "system")
                 if tries >= 60:   # 30 minutes without a price: something is wrong with that stock's data
                     note(f"Gave up on {waiting} after 30 minutes without a live price; the next scan will re-plan.", "system")
+                    for o in book["pending"]:
+                        _audit(st, None, "skip", "skip", st, o["sym"], "SKIP", "noprice",
+                               f"{o['side']} not filled: no live price for 30 min")
                     book["pending"], book["pending_w"], st["fill_tries"] = [], None, 0
             else:
                 st["fill_tries"] = 0
+            plan = {r[0]: r[2] for r in (st.get("audit_scan") or {}).get("rows", [])}
+            for r in st.get("top", []):
+                plan.setdefault(r["sym"], r.get("price"))
+            eq_after = round(equity_of(book, prices), 2)
             for x in book["trades"][done:]:
                 x["at"] = int(time.time())
+                x["eq"], x["plan"] = eq_after, plan.get(x["sym"])   # for the audit: account after, the close it decided on
                 note(f"{x['side']} {x['sym']}: {x['shares']:.2f} shares @ ${x['price']:,.2f} = ${x['shares'] * x['price']:,.2f}"
                      + (f", profit {'+' if x['pnl'] >= 0 else '-'}${abs(x['pnl']):,.2f}" if x.get("pnl") is not None else "")
                      + f". Why: {x['reason']}", "trade")
@@ -1194,18 +1703,25 @@ def live_tick(p=PARAMS, out_dir=None):
         check_stops(book, lows, opens, today)
         for x in book["trades"][done:]:
             x["at"] = int(time.time())
+            x["eq"] = round(equity_of(book, prices), 2)   # a safety-net sale has no planning close
             note(f"SELL {x['sym']}: {x['shares']:.2f} shares @ ${x['price']:,.2f}, profit "
                  f"{'+' if x['pnl'] >= 0 else '-'}${abs(x['pnl']):,.2f}. Why: {x['reason']}", "trade")
         # idle cash earns the T-bill rate, but not while buys are still waiting to fill: parking it then means paying
         # trading costs twice in minutes (Nov 6: $10,000 parked before the open, pulled back out at 9:30)
         waiting_buys = any(o["side"] == "BUY" for o in book["pending"]) or book.get("pending_w")
-        moved = 0.0 if waiting_buys else park(book, prices, equity_of(book, prices), p)
+        moved = 0.0 if waiting_buys else park(book, prices, equity_of(book, prices), p, today=today)
         if moved:
+            tbill_move(st, moved)
             note(f"{'Parked' if moved > 0 else 'Took back'} ${abs(moved):,.2f} of idle cash "
                  f"{'in' if moved > 0 else 'from'} T-bills ({p['park']}): cash waiting for the next buy earns interest "
                  "instead of nothing.", "trade")
     if book.get("parked") and book["parked"]["sym"] in prices:
         book["parked"]["last"] = prices[book["parked"]["sym"]]
+    if now.weekday() < 5 and (now.hour, now.minute) >= (9, 30):
+        bs = st.setdefault("bil_sh", {})
+        bs[today] = round(book["parked"]["shares"], 4) if book.get("parked") else 0.0
+        for d in sorted(bs)[:-90]:
+            bs.pop(d)
     for s, h in book["pos"].items():
         if s in prices:
             h["last"] = prices[s]
@@ -1229,6 +1745,13 @@ def live_tick(p=PARAMS, out_dir=None):
         rows.append(dict(sym=s, price=round(px, 2), line=line, room=round(room, 4) if room is not None else None,
                          stop=round(h["stop"], 2) if h.get("stop") else None,
                          stop_room=round(px / h["stop"] - 1, 4) if h.get("stop") else None))
+    ef = st.get("exit_facts") or {}
+    for k in [k for k in ef if k not in book["pos"]]:
+        del ef[k]   # sold
+    for r in rows:   # the distances move with the live price; the 2-year trip count stays from the morning scan
+        if r["sym"] in ef:
+            ef[r["sym"]].update(line=round(r["line"], 2) if r["line"] else None, line_room=r["room"], net=r["stop"],
+                                net_room=r["stop_room"])
     if not open_now:
         verdict = ("Market closed. " + (f"{len(book['pending'])} orders ready for the next open."
                                          if book["pending"] else "Nothing planned for the open."))
@@ -1240,7 +1763,7 @@ def live_tick(p=PARAMS, out_dir=None):
                    f"it's sold at tomorrow's open. Everything else: hold.")
     else:
         verdict = (f"All {len(book['pos'])} holdings above their sell lines and safety nets. Decision: hold. "
-                   "A holding is sold instantly if it falls 25% under its best close since buying.")
+                   f"A holding is sold instantly if it falls {p['trail_pct']:.0%} under its best close since buying.")
     acted = book["trades"][before[0]:]
     nr = next_rebalance(today, p)
     if open_now and acted:
@@ -1250,8 +1773,9 @@ def live_tick(p=PARAMS, out_dir=None):
         verdict = (f"Decision: WAIT, hold all {len(book['pos'])}. "
                    + (f"Rescanned {scanned:,} stocks: " if scanned else "")
                    + "no holding is breaking down and none is near its safety net"
-                   + (f"; swaps happen at the {datetime.fromisoformat(nr):%a %b} {datetime.fromisoformat(nr).day} rebalance "
-                      "(swapping between rebalances lost money in testing)." if nr else "."))
+                   + (f"; a holding that drops out of the top {int(round(p['n'] * p.get('mid_rank', 3)))} gets swapped the next "
+                      f"morning, and the full resize happens at the {datetime.fromisoformat(nr):%a %b} {datetime.fromisoformat(nr).day} rebalance."
+                      if nr else "."))
     st["next_rebalance"] = nr
     st["check"] = dict(t=int(time.time()), verdict=verdict, rows=rows)
 
@@ -1295,34 +1819,83 @@ def live_tick(p=PARAMS, out_dir=None):
              + f". Account ${eq:,.2f}. {st.get('checks_today', 0)} checks, {n_tr} trade{'s' if n_tr != 1 else ''}.", "check")
     if live.get("SPY") and (open_now or st.get("opened_day") == today) and now.hour >= 9:
         book["equity"].append([int(time.time()), round(eq, 2), round(live["SPY"]["price"], 2)])
-        book["equity"] = book["equity"][-20000:]
+        st["equity_n"] = st.get("equity_n", len(book["equity"]) - 1) + 1
+        book["equity"] = compact_equity(book["equity"])   # was a 20,000-point cap, which would have started deleting nov 6
         st["days"][today] = [round(eq, 2), round(live["SPY"]["price"], 2)]
+    _audit(st, note, "tick", "tick", st, book, nv, today, eq, p)
     st["journal"] = journal(book)
     if now.weekday() < 5:
         st["today"] = _today_numbers(st, eq, prices.get("SPY"), today)
     st["updated_at"] = int(time.time())
     if (len(book["trades"]), len(st["log"])) != before:  # something worth saving right away (the loop checks this)
-        open(os.path.join(HERE, ".changed"), "w").close()
+        open(os.path.join(FLAGS, ".changed"), "w").close()
     st["log"] = st["log"][-1500:]
     uni_view = st.pop("_universe", None)
-    with open(STATE_FILE, "w") as f:
-        json.dump(st, f, default=float)
-    if uni_view and out_dir:
-        os.makedirs(out_dir, exist_ok=True)
-        with open(os.path.join(out_dir, "universe.json"), "w") as f:
-            json.dump(uni_view, f, default=float, separators=(",", ":"))
+    view = publish(st, eq, prices, p, note) if out_dir else None   # before the save, so a failure note gets saved too
+    _dump(STATE_FILE, st, default=float)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
-        with open(os.path.join(HERE, "dashboard.html"), "rb") as src, open(os.path.join(out_dir, "index.html"), "wb") as dst:
-            dst.write(src.read())
-        with open(os.path.join(out_dir, "rules.json"), "w") as f:
-            json.dump(dict(rules=RULES, reality=REALITY, params=p), f)
-        view = dict(st, equity_now=round(eq, 2), start_cash=bot.START_CASH, params=p,
-                    spy_now=prices.get("SPY"), prices={s: round(v, 4) for s, v in prices.items()})
-        with open(os.path.join(out_dir, "scanner.json"), "w") as f:
-            json.dump(view, f, default=float, separators=(",", ":"))
+        if uni_view:
+            _dump(os.path.join(out_dir, "universe.json"), uni_view, default=float, separators=(",", ":"))
+        if not CI:   # in the cloud a tick only writes the data; the site files come from --site
+            if not os.path.exists(os.path.join(out_dir, "index.html")):
+                import site_build
+                site_build.copy_site(out_dir, HERE)
+            _dump(os.path.join(out_dir, "rules.json"), dict(rules=RULES, reality=REALITY, params=p))
+        _dump(os.path.join(out_dir, "scanner.json"), view, allow_nan=False, separators=(",", ":"))
     print(f"{bot.fmt(time.time())} scanner ok: {len(book['pos'])} holdings, equity ${eq:,.2f}")
     return st
+
+
+def _dump(path, obj, **kw):
+    """write json to a temp file next to it, then swap it in: a run killed mid-write never leaves half a file"""
+    if not isinstance(path, (str, os.PathLike)) and isinstance(obj, (str, os.PathLike)):
+        path, obj = obj, path   # tolerate the old (obj, path) order
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w") as f:
+            json.dump(obj, f, **kw)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def _copy(src, dst):
+    """same idea for a plain file copy"""
+    tmp = f"{dst}.{os.getpid()}.tmp"
+    try:
+        with open(src, "rb") as a, open(tmp, "wb") as b:
+            b.write(a.read())
+        os.replace(tmp, dst)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def guard(keep):
+    """after a git pull: if the state file is broken or older than the copy kept after the last good tick, put the
+    copy back. exit code 3 tells the loop to commit the restore"""
+    if not keep or not os.path.exists(keep):
+        return 0
+    try:
+        k = json.load(open(keep))
+        kt, kn = k.get("updated_at") or 0, len(k["book"]["trades"])
+    except Exception:
+        return 0   # nothing good to compare against
+    try:
+        s = json.load(open(STATE_FILE))
+        bad = (s.get("updated_at") or 0) < kt or len(s["book"]["trades"]) < kn
+        why = f"older than the last good copy ({s.get('updated_at')} < {kt} or {len(s['book']['trades'])} < {kn} trades)"
+    except Exception as e:
+        bad, why = True, f"unreadable ({type(e).__name__})"
+    if not bad:
+        return 0
+    _copy(keep, STATE_FILE)
+    with open(os.path.join(FLAGS, ".alert"), "a") as f:
+        f.write(f"The account file pulled from git was {why}; restored the last good copy.\n")
+    print("state guard: restored the last good state:", why)
+    return 3
 
 
 def view():
@@ -1331,7 +1904,12 @@ def view():
         return dict(error="The scanner hasn't run yet. Its first scan happens on the next weekday morning.")
     st = json.load(open(STATE_FILE))
     prices = {s: h["last"] for s, h in st["book"]["pos"].items()}
-    return dict(st, equity_now=round(equity_of(st["book"], prices), 2), start_cash=bot.START_CASH, params=PARAMS)
+    sl = st["book"].get("parked")
+    if sl and sl.get("last"):
+        prices[sl["sym"]] = sl["last"]
+    if st.get("audit_e0") is None and not st.get("risk_hist"):
+        st["audit_e0"] = (st.get("risk") or {}).get("target")   # same as the tick does, in memory only
+    return publish(st, equity_of(st["book"], prices), prices, PARAMS)
 
 
 def build_backtest(out_path):
@@ -1344,6 +1922,10 @@ def build_backtest(out_path):
                            ("big600_10y", [u["symbol"] for u in uni][:600], "10y")):
         P = load_panel(syms, rng)
         ind = indicators(P)
+        try:
+            ind["cash_ret"] = tbill_returns(P["C"].index)
+        except Exception:
+            pass   # no yahoo -> idle cash earns 0 like before
         book, curve = backtest(P, ind)
         spy, ew = benchmarks(P)
         thin = lambda c: [[d, round(float(v), 2)] for d, v in c[::5]] + [[c[-1][0], round(float(c[-1][1]), 2)]]
@@ -1357,10 +1939,8 @@ def build_backtest(out_path):
         res["tests"][key]["predictions"] = prediction_stats(P, ind)
         if key == "big600_10y":  # the simulator replays real past windows from the 9-year data
             index = build_sim(P, ind, names, os.path.dirname(out_path))
-            with open(os.path.join(os.path.dirname(out_path), "scansim_index.json"), "w") as f:
-                json.dump(index, f, default=float, separators=(",", ":"))
-    with open(out_path, "w") as f:
-        json.dump(res, f, default=float, separators=(",", ":"))
+            _dump(os.path.join(os.path.dirname(out_path), "scansim_index.json"), index, default=float, separators=(",", ":"))
+    _dump(out_path, res, default=float, separators=(",", ":"))
     return res
 
 
@@ -1375,22 +1955,24 @@ def main():
     ap.add_argument("--tick", action="store_true", help="cloud mode: one live pass, writes docs/scanner.json")
     ap.add_argument("--site", action="store_true", help="write the dashboard files to docs/ without trading")
     ap.add_argument("--build-static", action="store_true", help="write docs/static/scanner_backtest.json")
+    ap.add_argument("--guard", metavar="KEEP", help="after a pull: restore the state from KEEP if it went backwards")
     args = ap.parse_args()
+    if args.guard is not None:
+        sys.exit(guard(args.guard))
     if args.tick:
-        live_tick(out_dir=os.path.join(HERE, "docs"))
+        if not (CI or os.environ.get("ISB_STATE")):
+            # the real account only gets ticked in the cloud. locally, point ISB_STATE at a copy
+            print("refusing to touch the live account: set ISB_STATE to a copy", file=sys.stderr)
+            sys.exit(2)
+        live_tick(out_dir=os.environ.get("ISB_DOCS") or os.path.join(HERE, "docs"))
         return
     if args.site:
-        docs = os.path.join(HERE, "docs")
+        docs = os.environ.get("ISB_DOCS") or os.path.join(HERE, "docs")
         os.makedirs(docs, exist_ok=True)
-        with open(os.path.join(HERE, "dashboard.html"), "rb") as src, open(os.path.join(docs, "index.html"), "wb") as dst:
-            dst.write(src.read())
-        import shutil
-        for icon in ("icon-180.png", "icon-512.png", "manifest.json"):   # home-screen app: icons + manifest
-            shutil.copy(os.path.join(HERE, icon), os.path.join(docs, icon))
-        with open(os.path.join(docs, "rules.json"), "w") as f:
-            json.dump(dict(rules=RULES, reality=REALITY, params=PARAMS), f)
-        with open(os.path.join(docs, "scanner.json"), "w") as f:
-            json.dump(view(), f, default=float, separators=(",", ":"))
+        _dump(os.path.join(docs, "rules.json"), dict(rules=RULES, reality=REALITY, params=PARAMS))
+        _dump(os.path.join(docs, "scanner.json"), view(), allow_nan=False, separators=(",", ":"))
+        import site_build   # shell, web/<build id>/, classic/, icons, manifest, research files. never raises
+        site_build.copy_site(docs, HERE)
         print(f"{bot.fmt(time.time())} site files written")
         return
     if args.build_static:

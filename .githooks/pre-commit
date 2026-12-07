@@ -1,0 +1,37 @@
+#!/bin/sh
+# stops the commits that can hurt the paper account or the research record.
+# turn it on once with: git config core.hooksPath .githooks
+fail=0
+staged=$(git diff --cached --name-only --diff-filter=ACMRDT)
+
+# the bot owns its state files. only the github actions loop commits them
+if [ -z "$GITHUB_ACTIONS" ]; then
+  for f in $staged; do
+    case "$f" in
+      *_state.json) echo "pre-commit: $f is the bot's live state, only the actions loop commits it (git restore --staged $f)"; fail=1 ;;
+    esac
+  done
+fi
+
+# the ai judge model has to keep its exact bytes
+for f in $staged; do
+  [ "$f" = "judge_model.txt" ] && { echo "pre-commit: judge_model.txt changed, the judge needs its exact bytes (git restore --staged judge_model.txt)"; fail=1; }
+done
+
+# exploratory results are frozen once they're committed
+if [ -n "$(git ls-tree -r --name-only HEAD -- research/exploratory/ 2>/dev/null)" ]; then
+  for f in $staged; do
+    case "$f" in
+      research/exploratory/*) echo "pre-commit: $f is frozen (research/exploratory/ is a record, don't edit it)"; fail=1 ;;
+    esac
+  done
+fi
+
+# leftover merge/stash conflict markers in code or json
+for f in $(git diff --cached --name-only --diff-filter=ACMR -- '*.py' '*.json' '*.sh' '*.yml' '*.js' '*.html'); do
+  if git show ":$f" | grep -qE '^(<<<<<<< |>>>>>>> |=======$)'; then
+    echo "pre-commit: $f has conflict markers"; fail=1
+  fi
+done
+
+exit $fail

@@ -1,0 +1,10 @@
+== all_4y / top10%
+judge: 14 walk-forward fits, ready from 2023-07-14
+  trend score (now)    top-7 next-month avg +4.76%   rank correlation +0.003   (166 test days)
+  judge                top-7 next-month avg +2.82%   rank correlation +0.021   (166 test days)
+  50/50 blend          top-7 next-month avg +3.87%   rank correlation +0.015   (166 test days)
+== big600_9y / top10%
+judge: 34 walk-forward fits, ready from 2018-07-12
+  trend score (now)    top-7 next-month avg +3.12%   rank correlation +0.018   (416 test days)
+  judge                top-7 next-month avg +3.24%   rank correlation +0.023   (416 test days)
+  50/50 blend          top-7 next-month avg +3.28%   rank correlation +0.026   (416 test days)

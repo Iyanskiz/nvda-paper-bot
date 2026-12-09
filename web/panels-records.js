@@ -20,8 +20,29 @@ ISB.panel({
   id: "pos", tab: "live",
   render(el, D) {
     const s = S(D), P = D.params, H = D.holdings, m = ISB.chgMode || "pct";
-    const total = H.reduce((a, h) => a + (h.value || 0), 0);
-    $("lv-hold-s").textContent = H.length ? `${H.length} stocks · ${money(total)} · ${m === "value" ? "market value" : "gain since bought"}` : "";
+    // the parked cash (BIL) gets its own row at the bottom, so the list adds up to the whole account
+    const pk = (s.book || {}).parked, tb = D.tbill || {}, eqNow = fin(s.equity_now) ? s.equity_now : null;
+    const bil = pk && pk.shares > 1e-6 && fin(pk.last) ? {sym: pk.sym || "BIL", shares: pk.shares, last: pk.last, since: pk.since, value: pk.shares * pk.last} : null;
+    const total = H.reduce((a, h) => a + (h.value || 0), 0) + (bil ? bil.value : 0);
+    $("lv-hold-s").textContent = H.length || bil ? `${H.length} stocks${bil ? " + T-bills" : ""} · ${money(total)} · ${m === "value" ? "market value" : "gain since bought"}` : "";
+    const bilRow = !bil ? "" : `<details class="item" data-k="h-tbill"><summary class="hrow">
+        <div class="who"><div class="t1"><span class="sym">${esc(bil.sym)}</span><span class="tag info">T-BILLS</span></div>
+          <div class="name">idle cash, earning T-bill interest</div></div>
+        <div class="room-col"></div><span class="spark-w"></span>
+        <div class="end"><span class="px-now num">${money(bil.last)}</span><span class="num dim">${money(bil.value)}</span></div>
+        <span class="chev" aria-hidden="true"></span></summary>
+      <div class="drawer">
+        <dl class="facts">
+          <div><dt>Parked since</dt><dd>${bil.since ? dayLabel(bil.since) : NA}</dd></div>
+          <div><dt>Now</dt><dd>${money(bil.last)}</dd></div>
+          <div><dt>Shares</dt><dd>${Number(bil.shares).toFixed(2)}</dd></div>
+          <div><dt>Value</dt><dd>${money(bil.value)}</dd></div>
+          <div><dt>Share of account</dt><dd>${eqNow ? share(bil.value / eqNow) : NA}</dd></div>
+          <div><dt>Interest received</dt><dd class="${cls(tb.paid)}">${fin(tb.paid) ? signed(tb.paid) : NA}</dd></div>
+          <div><dt>Trading costs</dt><dd>${fin(tb.fees) ? signed(-tb.fees) : NA}</dd></div>
+        </dl>
+        <p class="hint">BIL is a fund of US Treasury bills that mature in 1-3 months. Money not in stocks waits here and earns interest, paid out monthly. The bot sells some whenever it needs cash for a stock buy.</p>
+      </div></details>`;
     const tone = {HOLD: "up", SWAP: "warn", EXIT: "warn", SELL: "warn"};
     setHTML($("lv-hold"), H.map(h => {
       const cl = D.closes(h.sym), since = cl ? cl.filter(x => x[0] >= h.since).map(x => x[1]) : [];
@@ -52,7 +73,7 @@ ISB.panel({
         <button class="btn wide" type="button" data-open-stock="${esc(h.sym)}">Chart, stats and news for ${esc(h.sym)}</button>
         ${newsBlock(s, h.sym)}
       </div></details>`;
-    }).join("") || `<div class="item">${empty("Nothing owned yet", D.funnel && D.funnel.market && D.funnel.market.ok === false ? "The market trend is down, so no new buys." : "Buys happen at the next market open.")}</div>`);
+    }).join("") + bilRow || `<div class="item">${empty("Nothing owned yet", D.funnel && D.funnel.market && D.funnel.market.ok === false ? "The market trend is down, so no new buys." : "Buys happen at the next market open.")}</div>`);
   },
 });
 

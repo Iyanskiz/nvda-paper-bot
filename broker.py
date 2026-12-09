@@ -77,7 +77,8 @@ def sync(book, prices, log=print):
         cap = float(os.environ.get("ALPACA_MAX_EXPOSURE") or "1.0")
         scale = min(1.0, cap * bot_eq / gross) if gross > 0 else 1.0   # the bot may borrow; the broker copy doesn't have to
         target = {s: v / bot_eq * scale * eq for s, v in held_bot.items()} if bot_eq > 0 else {}
-        out.update(equity=eq, cash=float(acct["cash"]), market_open=bool(clock.get("is_open")))
+        out.update(equity=eq, cash=float(acct["cash"]), market_open=bool(clock.get("is_open")),
+                   positions={s: round(float(p["market_value"]), 2) for s, p in held.items()})  # so the site can show both side by side
         if not clock.get("is_open"):
             out["note"] = "Market closed: the brokerage copy updates at the next open."
             return out

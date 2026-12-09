@@ -229,12 +229,30 @@ ISB.panel({
 ISB.panel({
   id: "broker", tab: "live",
   render(el, D) {
-    const B = S(D).broker || {};
-    $("lv-broker-sub").textContent = B.connected ? "Alpaca paper account" : "not connected";
-    if (!B.connected) { $("lv-broker").innerHTML = "Not connected. The bot trades paper money only."; return; }
+    const s = S(D), B = s.broker || {};
+    // alpaca won't load inside another site (login + frame blocking), so it's a button that opens it in a new tab
+    const url = B.mode === "live" ? "https://app.alpaca.markets/" : "https://app.alpaca.markets/paper/dashboard/overview";
+    const btn = `<p style="margin-top:10px"><a class="btn" href="${url}" target="_blank" rel="noopener">Open Alpaca dashboard ↗</a></p>`;
+    $("lv-broker-sub").textContent = B.connected ? `Alpaca ${B.mode || "paper"} account` : "not connected";
+    if (!B.connected) { $("lv-broker").innerHTML = "Not connected. The bot trades paper money only." + btn; return; }
     const ord = (B.orders || []).map(o => `${esc(o.side)} ${esc(o.symbol)}${o.error ? " (failed)" : ""}`).join(", ");
-    $("lv-broker").innerHTML = `Copying this portfolio into the Alpaca paper account` + (fin(B.equity) ? `: account value <b>${money(B.equity)}</b>, cash ${money(B.cash)}.` : ".") +
-      (B.t ? ` Last sync ${ptStamp(B.t)}.` : "") + (ord ? ` Orders: ${ord}.` : "") + (B.note ? ` ${esc(B.note)}` : "") + (B.error ? ` <span class="down">Problem: ${esc(B.error)}</span>` : "");
+    // bot vs alpaca, as % of each account. they should line up within a few %
+    const book = s.book || {}, bot = {};
+    for (const [k, h] of Object.entries(book.pos || {})) bot[k] = h.shares * h.last;
+    if (book.parked && book.parked.shares > 1e-6) bot[book.parked.sym] = (bot[book.parked.sym] || 0) + book.parked.shares * book.parked.last;
+    const botEq = (book.cash || 0) + Object.values(bot).reduce((a, b) => a + b, 0);   // book.equity is the history, not a number
+    let cmp = "";
+    if (B.positions && fin(B.equity) && B.equity > 0 && botEq > 0) {
+      const syms = [...new Set([...Object.keys(bot), ...Object.keys(B.positions)])].sort((a, b) => (bot[b] || 0) - (bot[a] || 0));
+      const pct = v => (v * 100).toFixed(1) + "%";
+      cmp = `<table class="tbl" style="margin-top:10px;width:100%"><thead><tr><th style="text-align:left">Stock</th><th style="text-align:right">Bot</th><th style="text-align:right">Alpaca</th></tr></thead><tbody>` +
+        syms.map(k => { const a = (bot[k] || 0) / botEq, b = (B.positions[k] || 0) / B.equity, off = Math.abs(a - b) > .03;
+          return `<tr><td>${esc(k)}</td><td style="text-align:right">${pct(a)}</td><td style="text-align:right"${off ? ' class="warn"' : ""}>${pct(b)}</td></tr>`; }).join("") +
+        `</tbody></table><div class="pnl-sub" style="margin-top:4px">Alpaca's side is from the last sync, before that sync's orders filled.</div>`;
+    }
+    $("lv-broker").innerHTML = `Copying this portfolio into the Alpaca ${esc(B.mode || "paper")} account` + (fin(B.equity) ? `: account value <b>${money(B.equity)}</b>, cash ${money(B.cash)}.` : ".") +
+      (B.t ? ` Last sync ${ptStamp(B.t)}.` : "") + (ord ? ` Orders: ${ord}.` : "") + (B.note ? ` ${esc(B.note)}` : "") + (B.error ? ` <span class="down">Problem: ${esc(B.error)}</span>` : "") +
+      cmp + btn;
   },
 });
 

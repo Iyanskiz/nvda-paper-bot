@@ -1119,6 +1119,15 @@ RULES = [
          evidence="Lost on all stocks (61-75% vs 81%/yr) and was mixed on the 600 biggest (56-59% vs 58%)."),
     dict(id="regime-sell-all", status="dropped", kept=False, rule="Sell everything the day the S&P 500 drops below its 200-day average.", source="Training round, Oct 21 2026",
          evidence="Earned less (78% vs 81%/yr, 52% vs 58%) with the same or deeper drops: it sold into dips that recovered."),
+    dict(id="reddit-hold-style", status="dropped", kept=False, rule="Reddit advice on top of the live rules: buy when the S&P is 20%+ off its high, ignore the market trend, never trim winners, hold through drops (no safety net, slow exits), or spread over 20 stocks.",
+         source="Reddit round, Dec 8 2026 (r/StockMarket, r/investing_discussion)",
+         evidence="Every one earned less than the live rules (62%/yr all stocks, 35%/yr 600 biggest): 60/32, 46/31, 51/32 and 40/24%/yr. Holding through drops also took the worst drop from -29% to -43%. Buying in crashes changed nothing."),
+    dict(id="reddit-concentrate", status="dropped", kept=False, rule="Concentrate: hold 3 stocks, 1 stock, or the full YOLO (1 stock, the whole account, no market filter, no safety net).",
+         source="Reddit round, Dec 8 2026",
+         evidence="3 stocks: 58%/yr (worse) and 42%/yr (better) with the worst drop -37%. 1 stock: 73% and 34%/yr, worst drop -67%. YOLO: 131% and 39%/yr, but lost up to 70% along the way, and that's on data that leaves out companies that went bust."),
+    dict(id="reddit-52w-low", status="dropped", kept=False, rule="Buy stocks sitting at their 52-week low, sell each at +5% or +10%, no stop loss.",
+         source="Reddit round, Dec 8 2026",
+         evidence="11-13%/yr on all stocks and 7-8%/yr on the 600 biggest: less than just holding the S&P 500 (18% and 12%/yr), and that's before counting the bankrupt stocks the data leaves out."),
 ]
 REALITY = ("Paper money only. The tests use today's list of stocks, which leaves out companies that collapsed, so real "
            "results would be lower. The bot's top picks rose about as often as an average stock (54-57% of months); "

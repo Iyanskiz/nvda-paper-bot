@@ -1,0 +1,35 @@
+360 backtests in 357s
+
+== all_4y (mean of 20 timings)
+now (live rules, 0.75x)                  cagr   61.9 h1   67.8 h2   57.0 dd  -22.9 wDD  -28.7 shp 1.67 wMon  -16.1 beat -% expo 0.62 sells ma/net/swap 27/48/172
+buy the blood: also buy when S&P is 20%+ off its high cagr   61.9 h1   67.8 h2   57.0 dd  -22.9 wDD  -28.7 shp 1.67 wMon  -16.1 beat -% expo 0.62 sells ma/net/swap 27/48/174
+ignore the market: always buy            cagr   60.4 h1   66.7 h2   55.1 dd  -29.3 wDD  -33.0 shp 1.60 wMon  -16.2 beat -% expo 0.68 sells ma/net/swap 33/49/192
+don't sell winners: never trim, no 35% cap cagr   46.3 h1   57.6 h2   36.5 dd  -21.0 wDD  -24.9 shp 1.53 wMon  -15.2 beat -% expo 0.58 sells ma/net/swap 28/46/168
+diamond hands: no safety net, slow exits, no swaps cagr   51.0 h1   43.8 h2   60.6 dd  -34.0 wDD  -42.6 shp 1.22 wMon  -20.1 beat -% expo 0.69 sells ma/net/swap 5/0/85
+diversify: 20 stocks                     cagr   40.2 h1   41.3 h2   40.2 dd  -18.3 wDD  -24.3 shp 1.47 wMon  -11.6 beat -% expo 0.62 sells ma/net/swap 101/105/381
+conviction: 3 stocks                     cagr   58.4 h1   66.5 h2   51.4 dd  -31.7 wDD  -37.1 shp 1.27 wMon  -19.4 beat -% expo 0.60 sells ma/net/swap 20/25/93
+all in: 1 stock                          cagr   73.1 h1   39.1 h2  118.8 dd  -50.6 wDD  -67.0 shp 1.18 wMon  -24.1 beat -% expo 0.59 sells ma/net/swap 9/11/44
+YOLO: 1 stock, whole account, no filter, no net cagr  130.8 h1  112.0 h2  151.4 dd  -66.9 wDD  -69.7 shp 1.24 wMon  -39.1 beat -% expo 0.97 sells ma/net/swap 22/0/73
+
+== big600_9y (mean of 20 timings)
+now (live rules, 0.75x)                  cagr   34.5 h1   24.6 h2   45.4 dd  -24.9 wDD  -29.1 shp 1.32 wMon  -19.4 beat -% expo 0.57 sells ma/net/swap 48/56/266
+buy the blood: also buy when S&P is 20%+ off its high cagr   34.4 h1   24.6 h2   45.0 dd  -25.3 wDD  -30.9 shp 1.31 wMon  -19.2 beat -% expo 0.60 sells ma/net/swap 57/57/287
+ignore the market: always buy            cagr   31.6 h1   25.2 h2   38.9 dd  -29.6 wDD  -31.5 shp 1.17 wMon  -20.7 beat -% expo 0.69 sells ma/net/swap 85/62/334
+don't sell winners: never trim, no 35% cap cagr   31.0 h1   23.9 h2   38.9 dd  -23.6 wDD  -28.0 shp 1.28 wMon  -17.7 beat -% expo 0.54 sells ma/net/swap 47/53/256
+diamond hands: no safety net, slow exits, no swaps cagr   31.7 h1   23.5 h2   41.0 dd  -35.6 wDD  -41.8 shp 1.05 wMon  -30.2 beat -% expo 0.64 sells ma/net/swap 29/0/109
+diversify: 20 stocks                     cagr   23.5 h1   19.0 h2   28.5 dd  -20.6 wDD  -24.9 shp 1.16 wMon  -16.1 beat -% expo 0.57 sells ma/net/swap 232/101/574
+conviction: 3 stocks                     cagr   41.5 h1   25.3 h2   60.1 dd  -30.8 wDD  -35.6 shp 1.27 wMon  -23.1 beat -% expo 0.57 sells ma/net/swap 19/29/143
+all in: 1 stock                          cagr   34.2 h1   27.6 h2   42.0 dd  -46.3 wDD  -54.4 shp 0.90 wMon  -27.7 beat -% expo 0.55 sells ma/net/swap 10/15/69
+YOLO: 1 stock, whole account, no filter, no net cagr   38.8 h1   26.6 h2   54.5 dd  -62.9 wDD  -69.9 shp 0.83 wMon  -36.6 beat -% expo 0.96 sells ma/net/swap 33/0/108
+
+== all_4y: outside the engine
+S&P 500 buy and hold (VOO)                    cagr   17.6 dd  -19.0 worst year   -0.2
+every stock, equal amounts, held              cagr   22.8 dd  -19.8 worst year    0.3
+52-week low, sell at +5%, no stop             cagr   11.4 dd  -16.2 worst year   -1.8
+52-week low, sell at +10%, no stop            cagr   13.0 dd  -16.7 worst year   -3.5
+
+== big600_9y: outside the engine
+S&P 500 buy and hold (VOO)                    cagr   11.9 dd  -34.1 worst year  -19.9
+every stock, equal amounts, held              cagr   17.1 dd  -38.0 worst year  -10.8
+52-week low, sell at +5%, no stop             cagr    6.9 dd  -35.1 worst year  -19.0
+52-week low, sell at +10%, no stop            cagr    7.9 dd  -37.5 worst year  -21.7

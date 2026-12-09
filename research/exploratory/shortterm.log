@@ -1,0 +1,38 @@
+
+== all_4y
+S&P 500 buy and hold                                 cagr    17.6 dd  -19.0 worst yr   -0.2
+RSI(2) dip buy, sell above 5-day avg @0.05%          cagr     2.3 dd  -29.6 worst yr  -15.9 trades/yr   1185 invested 96%
+last week's losers, hold a week @0.05%               cagr    34.0 dd  -32.1 worst yr   -4.4 trades/yr   1000 invested 100%
+overnight: every liquid stock, close->open @0.05%    cagr   -12.6 dd  -42.8 worst yr  -18.7 trades/yr 541711 invested 100%
+overnight: S&P 500 only, close->open @0.05%          cagr   -13.4 dd  -44.8 worst yr  -19.1 trades/yr    504 invested 100%
+gap fade: opens 3%+ down, sell the close @0.05%      cagr    15.7 dd  -44.3 worst yr  -19.5 trades/yr   3630 invested 72%
+chase yesterday's top gainers, 1 day @0.05%          cagr     1.3 dd  -53.8 worst yr  -19.2 trades/yr   5040 invested 100%
+turn of the month, S&P 500 @0.05%                    cagr     2.6 dd  -10.6 worst yr   -5.3 trades/yr     24 invested 19%
+RSI(2) dip buy, sell above 5-day avg @0.15%          cagr    -9.1 dd  -38.6 worst yr  -24.5 trades/yr   1185 invested 96%
+last week's losers, hold a week @0.15%               cagr    21.3 dd  -33.7 worst yr   -4.6 trades/yr   1000 invested 100%
+overnight: every liquid stock, close->open @0.15%    cagr   -47.2 dd  -92.0 worst yr  -50.6 trades/yr 541711 invested 100%
+overnight: S&P 500 only, close->open @0.15%          cagr   -47.7 dd  -92.3 worst yr  -50.9 trades/yr    504 invested 100%
+gap fade: opens 3%+ down, sell the close @0.15%      cagr   -19.5 dd  -69.5 worst yr  -42.8 trades/yr   3630 invested 72%
+chase yesterday's top gainers, 1 day @0.15%          cagr   -38.8 dd  -89.9 worst yr  -51.0 trades/yr   5040 invested 100%
+turn of the month, S&P 500 @0.15%                    cagr     0.2 dd  -13.2 worst yr   -7.5 trades/yr     24 invested 19%
+
+== big600_9y
+S&P 500 buy and hold                                 cagr    11.9 dd  -34.1 worst yr  -19.9
+RSI(2) dip buy, sell above 5-day avg @0.05%          cagr     6.2 dd  -36.7 worst yr   -9.9 trades/yr   1112 invested 87%
+last week's losers, hold a week @0.05%               cagr    24.0 dd  -57.7 worst yr  -29.6 trades/yr    935 invested 93%
+overnight: every liquid stock, close->open @0.05%    cagr   -13.1 dd  -72.9 worst yr  -31.8 trades/yr 239410 invested 100%
+overnight: S&P 500 only, close->open @0.05%          cagr   -15.1 dd  -77.8 worst yr  -33.8 trades/yr    504 invested 100%
+gap fade: opens 3%+ down, sell the close @0.05%      cagr     5.8 dd  -39.2 worst yr  -29.3 trades/yr   2106 invested 42%
+chase yesterday's top gainers, 1 day @0.05%          cagr    -0.5 dd  -59.9 worst yr  -34.7 trades/yr   5040 invested 100%
+turn of the month, S&P 500 @0.05%                    cagr     2.3 dd  -10.6 worst yr   -5.3 trades/yr     24 invested 19%
+RSI(2) dip buy, sell above 5-day avg @0.15%          cagr    -5.0 dd  -47.6 worst yr  -19.0 trades/yr   1112 invested 87%
+last week's losers, hold a week @0.15%               cagr    13.0 dd  -60.9 worst yr  -36.0 trades/yr    935 invested 93%
+overnight: every liquid stock, close->open @0.15%    cagr   -47.5 dd  -99.7 worst yr  -58.7 trades/yr 239410 invested 100%
+overnight: S&P 500 only, close->open @0.15%          cagr   -48.7 dd  -99.7 worst yr  -59.9 trades/yr    504 invested 100%
+gap fade: opens 3%+ down, sell the close @0.15%      cagr   -14.3 dd  -80.5 worst yr  -46.6 trades/yr   2106 invested 42%
+chase yesterday's top gainers, 1 day @0.15%          cagr   -39.9 dd  -99.1 worst yr  -60.5 trades/yr   5040 invested 100%
+turn of the month, S&P 500 @0.15%                    cagr    -0.2 dd  -18.1 worst yr   -7.5 trades/yr     24 invested 19%
+
+== before any trading costs (fee 0)
+all_4y {'rsi2': (8.5, -25.6), 'reversal': (40.9, -31.3), 'overnight spy': (11.4, -16.2), 'gap fade': (38.7, -34.9), 'chase': (30.3, -48.6)}
+big600_9y {'rsi2': (12.2, -34.7), 'reversal': (30.0, -56.5), 'overnight spy': (9.3, -29.4), 'gap fade': (17.5, -28.9), 'chase': (28.0, -43.7)}

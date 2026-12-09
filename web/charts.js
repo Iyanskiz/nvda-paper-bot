@@ -179,11 +179,11 @@ const raw = () => (ISB.store.D.stocks && ISB.store.D.stocks.raw) || ISB.store.st
 
 function livePoints(s) {
   const out = ((s.book || {}).equity || []).filter(p => Array.isArray(p) && p.length >= 2 && fin(p[0]) && fin(p[1]))
-    .map(p => [p[0], p[1], fin(p[2]) ? p[2] : null]);
+    .map(p => [p[0], p[1], fin(p[2]) ? p[2] : null, fin(p[3]) ? p[3] : null]);   // p[3] = alpaca's account value, when linked
   const last = out[out.length - 1];
   // end the line at the value in the head strip when the bot ran after its last chart point
   if (fin(s.equity_now) && fin(s.updated_at) && (!last || s.updated_at - last[0] > 60))
-    out.push([s.updated_at, s.equity_now, fin(s.spy_now) ? s.spy_now : null]);
+    out.push([s.updated_at, s.equity_now, fin(s.spy_now) ? s.spy_now : null, last && fin(last[3]) && fin((s.broker || {}).equity) ? s.broker.equity : null]);
   return out;
 }
 function pickRange(all, range, s) {
@@ -203,7 +203,8 @@ function head() {
   if (!h) return;
   $("lv-range-l").textContent = h.label;
   $("lv-range-v").innerHTML = `<span class="${cls(h.chg)}">${signed(h.chg)} (${pct(h.chgPct, 2)})</span>` +
-    (h.spyChg != null ? `<span class="muted"> · S&amp;P 500 ${pct(h.spyChg, 2)}</span>` : "");
+    (h.spyChg != null ? `<span class="muted"> · S&amp;P 500 ${pct(h.spyChg, 2)}</span>` : "") +
+    (h.alpChg != null ? `<span class="muted"> · Alpaca ${pct(h.alpChg, 2)}${h.alpSince || ""}</span>` : "");
 }
 function draw() {
   document.querySelectorAll("#lv-range button").forEach(b => {
@@ -233,6 +234,9 @@ function draw() {
   }
   if (spyBase && last[2]) spyChg = last[2] / spyBase - 1;
   if (R.kind === "today" && T && T.date === R.day && fin(T.spy)) spyChg = T.spy;
+  // alpaca, drawn like the s&p: same % moves, starting from the bot's value where the alpaca record starts
+  const ap = R.pts.find(p => fin(p[3])), alpBase = ap ? ap[3] : null, alpFrom = ap ? (ap === first ? base : ap[1]) : null;
+  const lastAlp = [...R.pts].reverse().find(p => fin(p[3])), alpChg = alpBase && lastAlp ? lastAlp[3] / alpBase - 1 : null;
   // 1D: the previous close is the dotted baseline and the x axis is the whole session (6:30 AM to 1:00 PM PT)
   const day = R.kind === "today", open = day ? ptAt(R.day, "06:30") : 0, close = day ? ptAt(R.day, "13:00") : 0;
   let pts = day && R.hasBase ? R.pts.slice(1) : R.pts;
@@ -240,7 +244,7 @@ function draw() {
     const endP = pts[pts.length - 1], inSession = pts.filter(p => p[0] <= close);
     pts = inSession.concat([[close, endP[1], endP[2]]]);
   }
-  CUR = {head: {label, chg, chgPct, spyChg, base, spyBase, kind: R.kind}, pts, t: pts.map(p => p[0]), span: last[0] - first[0], kind: CUR.kind};
+  CUR = {head: {label, chg, chgPct, spyChg, alpChg, alpBase, alpSince: R.kind === "all" && ap && ap !== first ? " since " + ptMD(ap[0]) : "", base, spyBase, kind: R.kind}, pts, t: pts.map(p => p[0]), span: last[0] - first[0], kind: CUR.kind};
   if (!ISB.scrubbing) head();
   const col = chg >= 0 ? C.up : C.down, sparse = pts.length < 3;
   if ($("lv-key")) $("lv-key").style.borderColor = col;
@@ -254,6 +258,9 @@ function draw() {
     line(spyLabel, pts.map((p, k) => at(k, p[2] && spyBase ? base * p[2] / spyBase : null)), "rgba(127,140,160,.85)",
       {borderWidth: 1.25, borderDash: [4, 4], pointRadius: 0}),
   ];
+  if (alpBase) ds.push(line("Alpaca account", pts.map((p, k) => at(k, fin(p[3]) ? alpFrom * p[3] / alpBase : null)), C.mix,
+    {borderWidth: 1.5, pointRadius: 0}));
+  if ($("lv-key-alp")) $("lv-key-alp").classList.toggle("hidden", !alpBase);
   const showBase = day && R.hasBase;
   if ($("lv-key-base")) $("lv-key-base").classList.toggle("hidden", !showBase);
   const o = chartOpts();
@@ -302,7 +309,8 @@ function scrubMove(i) {
   $("lv-range-l").textContent = when;
   const sp = p[2] && h.spyBase ? p[2] / h.spyBase - 1 : null;
   $("lv-range-v").innerHTML = `<span class="${cls(d)}">${signed(d)} (${pct(dp, 2)})</span>` +
-    (sp != null ? `<span class="muted"> · S&amp;P 500 ${pct(sp, 2)}</span>` : "");
+    (sp != null ? `<span class="muted"> · S&amp;P 500 ${pct(sp, 2)}</span>` : "") +
+    (fin(p[3]) && h.alpBase ? `<span class="muted"> · Alpaca ${pct(p[3] / h.alpBase - 1, 2)}</span>` : "");
   ISB.emit("equity:scrub", {t: p[0], eq: p[1], spy: p[2]});
 }
 function scrubEnd() {

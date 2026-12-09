@@ -1827,7 +1827,11 @@ def live_tick(p=PARAMS, out_dir=None):
              + (f" vs the S&P 500 {T['spy_pct'] * 100:+.2f}%" if T.get("spy_pct") is not None else "")
              + f". Account ${eq:,.2f}. {st.get('checks_today', 0)} checks, {n_tr} trade{'s' if n_tr != 1 else ''}.", "check")
     if live.get("SPY") and (open_now or st.get("opened_day") == today) and now.hour >= 9:
-        book["equity"].append([int(time.time()), round(eq, 2), round(live["SPY"]["price"], 2)])
+        pt = [int(time.time()), round(eq, 2), round(live["SPY"]["price"], 2)]
+        B = st.get("broker") or {}
+        if B.get("connected") and not B.get("error") and B.get("equity") and B.get("t", 0) > time.time() - 300:
+            pt.append(round(float(B["equity"]), 2))   # alpaca's account value too, so the chart can draw it like the s&p
+        book["equity"].append(pt)
         st["equity_n"] = st.get("equity_n", len(book["equity"]) - 1) + 1
         book["equity"] = compact_equity(book["equity"])   # was a 20,000-point cap, which would have started deleting nov 6
         st["days"][today] = [round(eq, 2), round(live["SPY"]["price"], 2)]

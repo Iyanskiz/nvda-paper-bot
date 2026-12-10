@@ -60,7 +60,7 @@ def rsi(C, k=2):
         return 100 - 100 / (1 + up / dn)
 
 
-def slots(C, liq, dates, pick, exit_now, fee):
+def slots(C, liq, dates, pick, exit_now, fee, raw=False):
     """n equal slots. pick(t, held) -> stock columns to buy at today's close; exit_now(t, j, t_in) -> sell at close"""
     cash, pos, vals, trades, inv = 10000.0, {}, [], 0, []
     last = np.copy(C)
@@ -84,6 +84,8 @@ def slots(C, liq, dates, pick, exit_now, fee):
         eq = cash + sum(sh * px[j] for j, (sh, _) in pos.items())
         vals.append(eq)
         inv.append(1 - cash / eq if eq else 0)
+    if raw:
+        return vals
     return summ(vals, dates[START:], trades, inv)
 
 
@@ -99,7 +101,7 @@ def rsi2_dip(C, liq, dates, fee):
     return slots(C, liq, dates, pick, lambda t, j, t0: C[t, j] > ma5[t, j] or t - t0 >= 10, fee)
 
 
-def reversal(C, liq, dates, fee):
+def reversal(C, liq, dates, fee, raw=False):
     r5 = C / np.roll(C, 5, axis=0) - 1
 
     def pick(t, held):
@@ -108,7 +110,7 @@ def reversal(C, liq, dates, fee):
         ok = liq[t] & np.isfinite(r5[t]) & (r5[t] < -0.05)
         js = np.where(ok)[0]
         return list(js[np.argsort(r5[t, js])])
-    return slots(C, liq, dates, pick, lambda t, j, t0: t - t0 >= 5, fee)
+    return slots(C, liq, dates, pick, lambda t, j, t0: t - t0 >= 5, fee, raw)
 
 
 def overnight(C, O, liq, dates, fee):
